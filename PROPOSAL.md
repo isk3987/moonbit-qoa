@@ -12,6 +12,7 @@ MoonBit QOA（`moonport/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`�
 
 - **方向**：开源基础多媒体库移植 / 音频编解码与 DSP 工具链 / CI 质量门禁。
 - **通用性**：QOA 以极简 3.2 bits/sample（约 5 倍压缩比）、固定帧结构（每帧内嵌完整 LMS 状态支持零解码前置开销的 O(1) 帧跳转）和透明听感著称，广泛应用于游戏引擎音效、嵌入式语音/提示音、Web/Wasm 轻量多媒体应用与离线音频处理管线。`moonport/qoa` 既可作为纯 MoonBit 包编译到浏览器 Wasm-GC 或原生二进制直接处理 `1..8` 声道、`1..16,777,215 Hz` 的任意长度 PCM/WAV 音频，也可通过 `js/` CommonJS 导出与零依赖 Node CLI `tools/qoa.cjs`（versioned JSON schema `"moonbit.qoa.v1"`）无缝接入自动化音频转码与 SNR 回归审计流水线。
+- **生态查重与相邻包差异说明（2026-12-24 核查）**：截至 2026-12-24，检索本地全量 4,130 包 `mooncakes.io` 索引与 GitHub 公开 MoonBit 仓库，音频领域已有相邻包覆盖通用音频封装与 DSP（`Sakuraqwq1/moonaudio@0.3.2`）、WAV 容器工具（`Ridge-Lab/moonwavkit@0.2.0`）、无损 FLAC 编解码（`0717lee/moonflac@0.2.4`）、Opus 编解码（`LL728/moonopus@0.2.2`）及 FFmpeg FFI 绑定（`milkbobo/ffmpeg-moonbit@0.5.0`），但检索结果中未发现 QOA（Quite OK Audio）编解码实现。与上述相邻包相比：`moonport/qoa` 专注补齐浏览器 Wasm-GC 游戏音效、Web 互动音频与轻量嵌入式场景下**零 C FFI、约 5 倍压缩比、纯定点低复杂度、且支持 O(1) 帧级随机寻址**的有损音频编解码能力；通过标准 16-bit 线性 PCM（`PcmAudio`）与 RIFF/WAVE 接口，下游应用既可独立使用，也可直接衔接 `Sakuraqwq1/moonaudio`、`Ridge-Lab/moonwavkit` 等生态音频包完成音频资产打包、按帧随机点播与构建期 SNR/SHA-256 自动化验收。
 
 ## 4. 预期使用场景
 
@@ -49,4 +50,4 @@ MoonBit QOA（`moonport/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`�
 
 - **目标仓库**：`https://github.com/moonport/moonbit-qoa`
 - **Mooncakes 模块**：`moonport/qoa@0.1.0`（本地已通过 `moon package --list` 与 9 项对抗变异归档门禁，待绑定正式账号并发布 mooncakes.io 后支持 `moon add`）
-- **提交记录**：`main` 分支按模块与验证阶段规范提交（**9 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`）。
+- **提交记录**：`main` 分支按模块与验证阶段规范提交（**10 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`）。
