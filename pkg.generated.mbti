@@ -1,0 +1,261 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonport/qoa"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const QOA_FRAME_LEN : Int32 = 5120
+
+pub const QOA_HEADER_SIZE : Int32 = 8
+
+pub const QOA_LMS_LEN : Int32 = 4
+
+pub const QOA_MAGIC : UInt32 = 0x716F6166
+
+pub const QOA_MAX_CHANNELS : Int32 = 8
+
+pub const QOA_MAX_SAMPLERATE : Int32 = 16777215
+
+pub const QOA_MIN_FILESIZE : Int32 = 16
+
+pub const QOA_SLICES_PER_FRAME : Int32 = 256
+
+pub const QOA_SLICE_LEN : Int32 = 20
+
+pub fn audit_qoa_against_pcm(PcmAudio, Bytes, min_snr_db? : Double) -> Result[(PcmAudio, QoaAuditCertificate), QoaError]
+
+pub fn audit_roundtrip(PcmAudio, min_snr_db? : Double) -> Result[(Bytes, PcmAudio, QoaAuditCertificate), QoaError]
+
+pub fn available_signals() -> Array[String]
+
+pub fn concat_bytes(Array[Bytes]) -> Bytes
+
+pub fn decode_frame_at(Bytes, Int32, expected_channels? : Int32?, expected_samplerate? : Int32?) -> Result[(Array[Int32], QoaFrameInfo, Int32), QoaError]
+
+pub fn decode_header(Bytes) -> Result[QoaDesc, QoaError]
+
+pub fn decode_qoa(Bytes) -> Result[PcmAudio, QoaError]
+
+pub fn decode_wav(Bytes) -> Result[PcmAudio, QoaError]
+
+pub fn encode_frame(Array[Int32], Int32, Int32, Int32, Int32, Array[QoaLms]) -> Result[Bytes, QoaError]
+
+pub fn encode_header(UInt32) -> Bytes
+
+pub fn encode_pcm(PcmAudio) -> Result[Bytes, QoaError]
+
+pub fn encode_pcm_with_error(PcmAudio) -> Result[(Bytes, Int64), QoaError]
+
+pub fn encode_wav(PcmAudio) -> Result[Bytes, QoaError]
+
+pub fn generate_signal(String, samplerate? : Int32, samples_per_channel? : Int32) -> Result[PcmAudio, QoaError]
+
+pub fn generate_sine(Int32, Int32, Int32, Double, Double) -> Result[PcmAudio, QoaError]
+
+pub fn inspect_qoa(Bytes) -> Result[QoaFileInfo, QoaError]
+
+pub fn qoa_clamp(Int32, Int32, Int32) -> Int32
+
+pub fn qoa_clamp_s16(Int32) -> Int32
+
+pub let qoa_dequant_tab : FixedArray[FixedArray[Int32]]
+
+pub fn qoa_div(Int32, Int32) -> Int32
+
+pub fn qoa_encoded_size(Int32, Int32) -> Int32
+
+pub fn qoa_frame_size(Int32, Int32) -> Int32
+
+pub fn qoa_max_frame_size(Int32) -> Int32
+
+pub let qoa_quant_tab : FixedArray[Int32]
+
+pub let qoa_reciprocal_tab : FixedArray[Int32]
+
+pub let qoa_scalefactor_tab : FixedArray[Int32]
+
+pub fn render_waveform_svg(PcmAudio, PcmAudio, QoaAuditCertificate, title? : String, channel? : Int32, max_samples? : Int32) -> Result[String, QoaError]
+
+pub fn sha256_hex(Bytes) -> String
+
+pub fn sha256_pcm_hex(PcmAudio) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct ChannelMetrics {
+  channel : Int32
+  samples : Int32
+  mse : Double
+  rmse : Double
+  mae : Double
+  max_abs_error : Int32
+  snr_db : Double
+  psnr_db : Double
+  signal_rms : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct PcmAudio {
+  channels : Int32
+  samplerate : Int32
+  samples : Array[Int32]
+}
+pub fn PcmAudio::channel_samples(Self, Int32) -> Result[Array[Int32], QoaError]
+pub fn PcmAudio::desc(Self) -> QoaDesc
+pub fn PcmAudio::duration_sec(Self) -> Double
+pub fn PcmAudio::new(Int32, Int32, Array[Int32]) -> Result[Self, QoaError]
+pub fn PcmAudio::samples_per_channel(Self) -> Int32
+pub fn PcmAudio::validate(Self) -> Result[Unit, QoaError]
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct QoaAuditCertificate {
+  certified : Bool
+  channels : Int32
+  samplerate : Int32
+  samples_per_channel : Int32
+  total_frames : Int32
+  total_slices : Int32
+  pcm_bytes : Int32
+  qoa_bytes : Int32
+  compression_ratio : Double
+  bitrate_bps : Double
+  bits_per_sample : Double
+  overall_mse : Double
+  overall_rmse : Double
+  overall_mae : Double
+  overall_max_abs_error : Int32
+  overall_snr_db : Double
+  overall_psnr_db : Double
+  header_valid : Bool
+  frames_valid : Bool
+  stream_seek_exact : Bool
+  wav_roundtrip_exact : Bool
+  qoa_sha256_hex : String
+  decoded_pcm_sha256_hex : String
+  channel_metrics : Array[ChannelMetrics]
+  issues : Array[String]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct QoaDesc {
+  channels : Int32
+  samplerate : Int32
+  samples : Int32
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) enum QoaError {
+  InvalidMagic(Int32, UInt32)
+  TruncatedData(Int32, Int32, Int32)
+  InvalidChannels(Int32, Int32)
+  InvalidSampleRate(Int32, Int32)
+  InvalidSampleCount(Int32, Int32)
+  SampleBufferLengthMismatch(Int32, Int32)
+  SampleOutOfRange(Int32, Int32)
+  FrameHeaderMismatch(Int32, String)
+  InvalidFrameSize(Int32, Int32, Int32)
+  InvalidSeekTarget(Int32, Int32)
+  StreamingNotSeekable(String)
+  InvalidWavFormat(Int32, String)
+  UnknownSignalName(String)
+  InvalidParameter(String)
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct QoaFileInfo {
+  desc : QoaDesc
+  is_streaming : Bool
+  file_size : Int32
+  total_frames : Int32
+  total_slices : Int32
+  bitrate_bps : Double
+  bits_per_sample : Double
+  duration_sec : Double
+  frames : Array[QoaFrameInfo]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct QoaFrameInfo {
+  frame_index : Int32
+  byte_offset : Int32
+  frame_size : Int32
+  channels : Int32
+  samplerate : Int32
+  samples : Int32
+  slices : Int32
+  lms_history : Array[Array[Int32]]
+  lms_weights : Array[Array[Int32]]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct QoaLms {
+  mut h0 : Int32
+  mut h1 : Int32
+  mut h2 : Int32
+  mut h3 : Int32
+  mut w0 : Int32
+  mut w1 : Int32
+  mut w2 : Int32
+  mut w3 : Int32
+}
+pub fn QoaLms::clone(Self) -> Self
+pub fn QoaLms::from_arrays(Array[Int32], Array[Int32]) -> Result[Self, QoaError]
+pub fn QoaLms::history_array(Self) -> Array[Int32]
+pub fn QoaLms::new_default() -> Self
+pub fn QoaLms::pack_history_u64(Self) -> UInt64
+pub fn QoaLms::pack_weights_u64(Self) -> UInt64
+pub fn QoaLms::predict(Self) -> Int32
+pub fn QoaLms::unpack_u64(UInt64, UInt64) -> Self
+pub fn QoaLms::update(Self, Int32, Int32) -> Unit
+pub fn QoaLms::weights_array(Self) -> Array[Int32]
+pub fn QoaLms::weights_penalty(Self) -> Int32
+
+pub struct QoaStreamDecoder {
+  data : Bytes
+  info : QoaFileInfo
+  frame_start_samples : Array[Int32]
+  mut cursor_frame : Int32
+}
+pub fn QoaStreamDecoder::current_frame_index(Self) -> Int32
+pub fn QoaStreamDecoder::current_sample_index(Self) -> Int32
+pub fn QoaStreamDecoder::decode_frame_by_index(Self, Int32) -> Result[(Array[Int32], QoaFrameInfo), QoaError]
+pub fn QoaStreamDecoder::decode_next_frame(Self) -> Result[(Array[Int32], QoaFrameInfo)?, QoaError]
+pub fn QoaStreamDecoder::decode_range(Self, Int32, Int32) -> Result[PcmAudio, QoaError]
+pub fn QoaStreamDecoder::desc(Self) -> QoaDesc
+pub fn QoaStreamDecoder::file_info(Self) -> QoaFileInfo
+pub fn QoaStreamDecoder::frame_count(Self) -> Int32
+pub fn QoaStreamDecoder::frame_info(Self, Int32) -> Result[QoaFrameInfo, QoaError]
+pub fn QoaStreamDecoder::is_eof(Self) -> Bool
+pub fn QoaStreamDecoder::is_streaming(Self) -> Bool
+pub fn QoaStreamDecoder::new(Bytes) -> Result[Self, QoaError]
+pub fn QoaStreamDecoder::seek_frame(Self, Int32) -> Result[Unit, QoaError]
+pub fn QoaStreamDecoder::seek_sample(Self, Int32) -> Result[Int32, QoaError]
+
+pub struct QoaStreamEncoder {
+  channels : Int32
+  samplerate : Int32
+  declared_total_samples : Int32
+  lms_states : Array[QoaLms]
+  pending : Array[Int32]
+  mut encoded_samples_count : Int32
+  mut encoded_frames_count : Int32
+}
+pub fn QoaStreamEncoder::encode_frame(Self, Array[Int32]) -> Result[Bytes, QoaError]
+pub fn QoaStreamEncoder::encoded_frames(Self) -> Int32
+pub fn QoaStreamEncoder::encoded_samples(Self) -> Int32
+pub fn QoaStreamEncoder::finalize_header(Self) -> Bytes
+pub fn QoaStreamEncoder::flush(Self) -> Result[Bytes?, QoaError]
+pub fn QoaStreamEncoder::header_bytes(Self) -> Bytes
+pub fn QoaStreamEncoder::lms_state(Self, Int32) -> Result[QoaLms, QoaError]
+pub fn QoaStreamEncoder::new(Int32, Int32, total_samples? : Int32) -> Result[Self, QoaError]
+pub fn QoaStreamEncoder::pending_samples(Self) -> Int32
+pub fn QoaStreamEncoder::push_samples(Self, Array[Int32]) -> Result[Array[Bytes], QoaError]
+
+// Type aliases
+
+// Traits

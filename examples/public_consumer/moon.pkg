@@ -1,0 +1,5 @@
+import {
+  "moonport/qoa",
+}
+
+pkgtype(kind: "executable")
