@@ -1,0 +1,167 @@
+# MoonBit QOA (`moonport/qoa`)
+
+**Bit-exact pure MoonBit 1.0 port of [QOA — Quite OK Audio](https://github.com/phoboslab/qoa) (`phoboslab/qoa`)** with streaming chunked encoding, O(1) random-access seeking, zero-dependency RIFF/WAVE 16-bit PCM I/O, SHA-256 audio quality audit certificates, and standalone SVG waveform/residual visualization.
+
+- **100% Bit-Exact Conformance**: Matches upstream `phoboslab/qoa` (`qoa.h`) **byte-for-byte (0-byte difference)** across every lookup table, 4-tap Sign-Sign LMS prediction/update, 32-bit `qoa_div` rounding-away-from-zero semantics, LMS weight-growth penalty, previous-slice scalefactor search order, and big-endian 64-bit slice bit-packing.
+- **Pure MoonBit 1.0 (`moonc >= 1.0.0-rc1`)**: Zero third-party runtime dependencies (`moonbitlang/core` only), zero C FFI, zero warnings (`--deny-warn`) across **JavaScript (`js`)**, **WebAssembly GC (`wasm-gc`)**, and **Native (`native`)**.
+- **Full Delivery Loop**: Modular root package + frozen `pkg.generated.mbti` + streaming encoder/decoder + RIFF/WAVE codec + SHA-256 audit certificates + SVG waveform renderer + 3 runnable `cmd/` demos + CommonJS foreign library (`js/`) + zero-dependency Node.js CLI (`tools/qoa.cjs`) + standalone external consumer (`examples/public_consumer/`) + independent Python 3 & C99 `gcc` oracle verification.
+- **License & Attribution**: Licensed under the verbatim OSI **Apache License, Version 2.0** ([`LICENSE`](LICENSE)), with full upstream `phoboslab/qoa` MIT copyright and permission notice preserved in [`NOTICE`](NOTICE) and [`SOURCES.md`](SOURCES.md).
+
+---
+
+## Key Features
+
+1. **Bit-Exact QOA Specification Codec (`qoa_tables.mbt`, `lms.mbt`, `encoder.mbt`, `decoder.mbt`)**
+   - Exact specification lookup tables: `qoa_quant_tab[17]`, `qoa_scalefactor_tab[16]`, `qoa_reciprocal_tab[16]`, `qoa_dequant_tab[16][8]`.
+   - Zero-allocation inline 4-tap Sign-Sign LMS predictor (`QoaLms`) with initial weights `[0, 0, -8192, 16384]`, `weights_penalty`, and `qoa_clamp_s16`.
+   - Full support for `1..=8` channels, sample rates `1..=16,777,215 Hz`, arbitrary sample lengths (including partial final slices `< 20` and partial final frames `< 5120`), and exact cumulative squared-error reporting (`encode_pcm_with_error`).
+   - Strict byte-offset error diagnostics (`QoaError`: `InvalidMagic`, `TruncatedData`, `InvalidChannels`, `InvalidSampleRate`, `InvalidSampleCount`, `InvalidFrameSize`, `FrameHeaderMismatch`, `SampleOutOfRange`, `InvalidSeekTarget`, `InvalidWavFormat`).
+2. **Streaming Encoder & Random-Access Seeking Decoder (`streaming.mbt`)**
+   - `QoaStreamEncoder`: incremental chunked `push_samples` + `flush` (accepting arbitrary chunk sizes) and explicit per-frame `encode_frame`, producing 100% byte-identical output to single-shot `encode_pcm` plus streaming (`samples == 0`) or patched static (`finalize_header`) headers.
+   - `QoaStreamDecoder`: frame-indexed bitstream validator with `decode_next_frame`, out-of-order `decode_frame_by_index`, O(1) `seek_sample` on static QOA files (O(log F) binary search on variable-frame streaming files), and bit-exact arbitrary window extraction (`decode_range`).
+3. **Zero-Dependency RIFF/WAVE 16-bit PCM Codec (`wav.mbt`)**
+   - Canonical 44-byte RIFF/WAVE PCM 16-bit little-endian encoder and strict parser that cleanly skips arbitrary metadata chunks (`LIST`, `INFO`, `JUNK`, `bext`, `fact`, `cue `, etc.) with RIFF even-byte word alignment, supports extended `fmt ` chunks and arbitrary chunk ordering, and rejects non-PCM or non-16-bit files with exact byte-offset diagnostics.
+4. **Synthetic Signal Suite, SHA-256 Quality Audit & SVG Visualizer (`signals.mbt`, `audit.mbt`, `svg.mbt`)**
+   - 8 built-in deterministic audio test signals: `sine_440`, `sine_sweep`, `stereo_chord`, `impulse_step`, `white_noise`, `silence_clipping`, `surround_6ch` (5.1), and `octa_8ch` (7.1).
+   - Pure MoonBit FIPS 180-4 `sha256_hex` + independent `QoaAuditCertificate` computing compression ratio, bitrate (bps & bits/sample), per-channel and overall MSE / RMSE / MAE / peak error / SNR (dB) / PSNR (dB), structural framing validation, random-access seek parity, and lossless WAV round-trip verification.
+   - Pure MoonBit `render_waveform_svg` generating XML-escaped standalone `<svg>` charts displaying original vs. decoded waveforms, auto-scaled quantization residual with `±RMSE` band, residual histogram, and SHA-256 digest banner.
+
+---
+
+## Installation & Quick Start
+
+Requires MoonBit `moonc >= 1.0.0-rc1`.
+
+```bash
+moon add moonport/qoa@0.1.0
+```
+
+### MoonBit Library Usage
+
+See [`README.mbt.md`](README.mbt.md) for 4 executable `mbt check` documentation tests verified automatically by `moon test`. Minimal example:
+
+```moonbit
+let pcm = @qoa.generate_signal("stereo_chord", samplerate=44100, samples_per_channel=8000).unwrap()
+let (qoa_bytes, decoded, cert) = @qoa.audit_roundtrip(pcm, min_snr_db=45.0).unwrap()
+assert_true(cert.certified)
+let wav_bytes = @qoa.encode_wav(decoded).unwrap()
+let sdec = @qoa.QoaStreamDecoder::new(qoa_bytes).unwrap()
+let window = sdec.decode_range(5100, 64).unwrap() // O(1) random seek across frame boundary
+let svg = @qoa.render_waveform_svg(pcm, decoded, cert).unwrap()
+```
+
+### Runnable `cmd/` Examples
+
+```bash
+# End-to-end encode -> decode -> WAV round-trip -> streaming seek -> audit summary
+moon run cmd/main --target js
+moon run cmd/main --target wasm-gc
+moon run cmd/main --target native
+
+# Full 20-case benchmark & boundary conformance matrix (JSONL)
+moon run cmd/audit_suite --target native
+
+# Standalone SVG waveform & quantization residual chart
+moon run cmd/render_svg --target wasm-gc > qoa_waveform.svg
+```
+
+### Zero-Dependency Node.js CLI (`tools/qoa.cjs`)
+
+First build the JS release bundle (`moon build --target js --release`), then invoke `tools/qoa.cjs`:
+
+```bash
+node tools/qoa.cjs --help
+node tools/qoa.cjs encode examples/sine_440.wav out.qoa
+node tools/qoa.cjs inspect out.qoa
+node tools/qoa.cjs decode out.qoa out_decoded.wav
+node tools/qoa.cjs audit --min-snr 50 examples/sine_440.wav out.qoa
+node tools/qoa.cjs bench all --samples 2000
+node tools/qoa.cjs svg --channel 0 examples/stereo_chord.wav waveform.svg
+```
+
+All JSON outputs follow the versioned schema `"schema": "moonbit.qoa.v1"`, support `--out <file>` and `--exclusive` atomic publish (temp file + `fsync` + hard-link refusing overwrites), binary stdin via `-`, and deterministic exit codes (`0` success/certified, `2` usage/IO/format error, `3` audit certification gate failed).
+
+---
+
+## Reproducible Verification
+
+```bash
+# 1. Compiler minimum version gate (>= 1.0.0-rc1)
+python3 tools/check-moonc-version.py
+
+# 2. Formatting, public API interface snapshot (.mbti), and multi-target check
+moon fmt --check
+moon info --target wasm-gc
+moon check --target all --deny-warn
+
+# 3. Full test suite (36 tests incl. 4 README.mbt.md doc tests) on all 3 backends
+moon test --target js --deny-warn
+moon test --target wasm-gc --deny-warn
+moon test --target native --deny-warn
+
+# 4. Release builds on all 3 backends
+moon build --target js --release --deny-warn
+moon build --target wasm-gc --release --deny-warn
+moon build --target native --release --deny-warn
+
+# 5. Mooncakes package archive + 9 adversarial mutant rejections
+moon package --list
+python3 tools/ci-package.py
+
+# 6. Node.js CLI contracts (27 checks) & standalone public-package consumer on 3 backends
+python3 tools/ci-consumers.py
+python3 tools/ci-public-consumer.py
+
+# 7. Independent Python 3 + C99 gcc bit-exact oracle, 3-backend parity & LICENSE SHA-256 check
+python3 verification/verify_oracle.py
+
+# 8. Release end-to-end performance benchmark
+python3 tools/bench_perf.py
+```
+
+### Verified Highlights (Full Tables in [`VALIDATION.md`](VALIDATION.md))
+
+- **Bit-Exact Conformance**: **0-byte difference** between MoonBit (`js`, `wasm-gc`, `native`), Python 3 oracle, and C99 `gcc` oracle across all 12 boundary/multi-channel cases (`1..5121` samples, `1..8` channels, `1..16,777,215 Hz`) and both WAV fixtures (`examples/sine_440.wav`, `examples/stereo_chord.wav`), plus verified golden vectors against `gcc -O2`-compiled upstream `phoboslab/qoa` (`qoa.h`).
+- **3-Backend Parity**: **0-byte bitstream drift** across all 20 `cmd/audit_suite` workloads (max floating-point metric drift `3.553e-15`).
+- **Audio Quality (`6000` samples/ch @ `44.1 kHz`)**: `sine_440` `68.52 dB` SNR (`4.89x`), `sine_sweep` `71.38 dB` SNR (`4.89x`), `stereo_chord` `63.30 dB` SNR (`4.91x`), `surround_6ch` `47.91 dB` SNR (`4.93x`), `octa_8ch` `55.89 dB` SNR (`4.93x`).
+- **Release Throughput (`cmd/audit_suite`, 20 full workloads, median of 5 runs)**: Native **`29.51 ms`**, Wasm-GC **`56.82 ms`**, JS **`237.16 ms`**.
+
+---
+
+## Project Layout
+
+```text
+moonbit-qoa/
+├── .github/workflows/ci.yml      # Full 11-step CI verification pipeline
+├── LICENSE                       # Verbatim OSI Apache-2.0 (11,358 B, SHA-256 verified)
+├── NOTICE                        # Apache-2.0 notice + verbatim upstream phoboslab/qoa MIT license
+├── SOURCES.md                    # Specification, upstream port, and fixture provenance
+├── VALIDATION.md                 # Full verification matrix, 3-backend parity & performance report
+├── PROPOSAL.md                   # Formal hackathon project proposal
+├── README.md / README.mbt.md     # Documentation & 4 executable `mbt check` doc tests
+├── moon.mod / moon.pkg           # MoonBit 1.0 module & package configuration
+├── pkg.generated.mbti            # Frozen public API interface snapshot
+├── types.mbt                     # Constants, QoaDesc, PcmAudio, QoaFrameInfo, QoaError
+├── qoa_tables.mbt                # Exact QOA lookup tables, qoa_div, clamp, BE u64 helpers
+├── lms.mbt                       # 4-tap Sign-Sign LMS predictor & weight penalty
+├── encoder.mbt / decoder.mbt     # Bit-exact static/frame QOA encoder, decoder, inspector
+├── streaming.mbt                 # QoaStreamEncoder & O(1) random-access QoaStreamDecoder
+├── wav.mbt                       # Zero-dependency RIFF/WAVE 16-bit PCM LE codec
+├── signals.mbt                   # 8 deterministic synthetic audio test signals
+├── audit.mbt                     # Pure MoonBit SHA-256 & QoaAuditCertificate
+├── svg.mbt                       # Pure MoonBit SVG waveform & quantization residual renderer
+├── *_test.mbt / *_wbtest.mbt     # 32 unit, golden-vector, conformance, boundary & whitebox tests
+├── cmd/{main,audit_suite,render_svg}/  # 3 runnable multi-backend CLI examples
+├── js/                           # CommonJS foreign_library exports
+├── examples/{sine_440.wav,stereo_chord.wav,public_consumer/}
+├── tools/                        # qoa.cjs CLI + compiler/package/consumer/perf gates
+└── verification/verify_oracle.py # Independent Python 3 + C99 gcc oracle & 3-backend parity
+```
+
+---
+
+## Scope & Explicit Non-Goals
+
+- Supports uncompressed 16-bit signed linear PCM RIFF/WAVE (`wFormatTag = 1`, `BitsPerSample = 16`, `1..=8` channels). Non-PCM WAV encodings (IEEE 32-bit float, 24-bit PCM, ADPCM, `WAVE_FORMAT_EXTENSIBLE`) are rejected with explicit `InvalidWavFormat` byte-offset errors.
+- Supports `1..=8` channels matching `QOA_MAX_CHANNELS` in upstream `phoboslab/qoa`.
+- Does not include OS audio device playback/capture drivers, lossless audio compression (FLAC/ALAC), or perceptual psychoacoustic codecs (Opus/MP3/AAC).
