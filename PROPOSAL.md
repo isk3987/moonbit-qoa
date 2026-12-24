@@ -40,7 +40,7 @@ MoonBit QOA（`moonport/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`�
 ## 7. 依赖与开源合规说明
 
 - **运行时依赖**：零第三方依赖（仅依赖标准库 `moonbitlang/core`），零 C FFI。
-- **上游来源与许可归属**：移植自 `phoboslab/qoa`（`https://github.com/phoboslab/qoa`，`MIT License`，`Copyright (c) 2023 Dominic Szablewski`）。上游完整 MIT 版权与许可文本已逐字保留于仓库 [`NOTICE`](NOTICE) 与 [`SOURCES.md`](SOURCES.md)。
+- **上游来源与许可归属**：移植自 `phoboslab/qoa`（`https://github.com/phoboslab/qoa`，`MIT License`，`Copyright (c) 2023 Dominic Szablewski`）。上游完整 MIT 版权与许可文本已逐字保留于仓库 `NOTICE` 与 `SOURCES.md`。
 - **合成样例数据来源**：`signals.mbt` 中 8 类音频信号及 `examples/sine_440.wav`、`examples/stereo_chord.wav` 均为本项目数学合成的原创测试音频（Apache-2.0），未拷贝任何第三方受版权保护音频文件。
 - **离线对照工具**：`verification/verify_oracle.py` 仅使用 Python 3 标准库及可选宿主 `gcc` 编译器在临时目录执行离线逐字节交叉验证，不链接或随 MoonBit 包分发任何外部 C 代码。
 - **本项目许可证**：`Apache-2.0`（根目录 `LICENSE` 为 OSI 官方 11,358 字节原文，SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`，CI 持续校验）。
@@ -48,5 +48,5 @@ MoonBit QOA（`moonport/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`�
 ## 8. 仓库与提交记录
 
 - **目标仓库**：`https://github.com/moonport/moonbit-qoa`
-- **Mooncakes 模块**：`moonport/qoa@0.1.0`（支持 `moon add moonport/qoa@0.1.0`）
-- **提交记录**：`main` 分支按模块与验证阶段规范提交（**8 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`）。
+- **Mooncakes 模块**：`moonport/qoa@0.1.0`（本地已通过 `moon package --list` 与 9 项对抗变异归档门禁，待绑定正式账号并发布 mooncakes.io 后支持 `moon add`）
+- **提交记录**：`main` 分支按模块与验证阶段规范提交（**9 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`）。
