@@ -28,10 +28,10 @@ MoonBit QOA（`moonport/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`�
 - **100% 逐字节兼容 QOA 核心编解码器**：精确移植 `qoa.h` 全部常量、查表、Sign-Sign LMS 预测/更新、防爆音 `weights_penalty`、32-bit 定点 `qoa_div` 及大端 64-bit 打包；内层 16 档 scale factor 搜索采用全标量寄存器零堆分配实现，覆盖 `1..=8` 声道（单声道至 7.1 环绕）、`1..=16,777,215 Hz` 采样率与任意非整 slice/frame 尾帧，并提供带精确字节偏移的 `QoaError` 严格边界诊断。
 - **流式编解码、随机寻址、RIFF/WAVE 编解码与质量审计可视化**：提供 `QoaStreamEncoder`（与单次 `encode_pcm` 输出 0 字节差异，支持流式头 `samples=0` 与回填头 `finalize_header`）、`QoaStreamDecoder`（静态文件 O(1) / 变长流式文件 O(log F) 寻址与 `decode_range`）、兼容跳过任意 `JUNK`/`LIST`/`INFO` 扩展块与字对齐的 16-bit PCM WAV 读写器、8 类确定性合成测试信号（正弦、扫频、立体声和弦、冲激/阶跃、白噪声、静音/削波、5.1 与 7.1 多声道）、纯 MoonBit FIPS 180-4 SHA-256 摘要、`QoaAuditCertificate` 及 XML 安全转义 SVG 渲染器。
 - **完整验证闭环**：
-  - **编译器与三后端测试**：`moonc >= 1.0.0-rc1` 强校验、`moon fmt --check`、冻结 `.mbti` 接口校验、**36 项** MoonBit 测试（含 3 项直接对照 `gcc -O2` 编译上游 `qoa.h` 的黄金向量测试、4 项白盒不变式、10 项深度一致性测试及 4 项 `README.mbt.md` 可执行文档测试）在 `js` / `wasm-gc` / `native` 三后端 `--deny-warn` 全绿通过。
+  - **编译器与三后端测试**：`moonc >= 1.0.0-rc1` 强校验（已在 `moonc v1.0.0-rc3+59b6157b9` / `moon 0.1.20261218` 下实测全绿）、`moon fmt --check`、冻结 `.mbti` 接口校验、**42 项** MoonBit 测试（含 3 项直接对照 `gcc -O2` 编译上游 `qoa.h` 的黄金向量测试、4 项白盒不变式、9 项对抗/多声道边界诊断测试、10 项深度一致性测试及 4 项 `README.mbt.md` 可执行文档测试）在 `js` / `wasm-gc` / `native` 三后端 `--deny-warn` 全绿通过。
   - **独立 Python 3 + C99 `gcc` 逐字节交叉验证（`verification/verify_oracle.py`）**：12 项边界/多声道/极限采样率用例（`1..5121` 样本、`1..8` 声道、`1..16777215 Hz`）及 2 份二进制 WAV 样例（`examples/sine_440.wav`、`examples/stereo_chord.wav`）在 MoonBit 三后端、独立 Python 3 参考实现与独立 C99 `gcc` 参考实现之间均达到 **0 字节偏差**；全部 20 项 `cmd/audit_suite` 用例三后端比特流偏差 **0 字节**，浮点指标最大漂移仅 **`3.553e-15`**。
   - **发布包、CLI 与外部消费门禁**：`moon package --list` + `tools/ci-package.py` 验证真包与 OSI Apache-2.0 `LICENSE` SHA-256 并拒绝 **9 项对抗变异包**；`tools/ci-consumers.py` 通过 **27 项** Node CLI 真实子进程契约测试；`tools/ci-public-consumer.py` 在隔离 `moon work` 工作区三后端实跑 `examples/public_consumer` 逐字节一致。
-  - **Release 端到端实测性能（20 项全量音频审计任务，5 次中位数）**：Native **`29.51 ms`**、Wasm-GC **`56.82 ms`**、JS **`237.16 ms`**。
+  - **Release 端到端实测性能（`moonc v1.0.0-rc3`，20 项全量音频审计任务，5 次中位数）**：Native **`29.85 ms`**、Wasm-GC **`52.50 ms`**、JS **`234.23 ms`**。
   - **非目标边界**：不支持非 16-bit 线性 PCM WAV（如 24-bit/IEEE Float/ADPCM）、不支持超过 8 声道、不包含声卡硬件驱动或无损/心理声学编码器（FLAC/Opus/MP3）。
 
 ## 6. 移植忠实度与扩展说明
@@ -50,4 +50,4 @@ MoonBit QOA（`moonport/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`�
 
 - **目标仓库**：`https://github.com/moonport/moonbit-qoa`
 - **Mooncakes 模块**：`moonport/qoa@0.1.0`（本地已通过 `moon package --list` 与 9 项对抗变异归档门禁，待绑定正式账号并发布 mooncakes.io 后支持 `moon add`）
-- **提交记录**：`main` 分支按模块与验证阶段规范提交（**10 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`）。
+- **提交记录**：`main` 分支按模块与验证阶段规范提交（**11 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`）。

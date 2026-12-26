@@ -94,7 +94,7 @@ moon fmt --check
 moon info --target wasm-gc
 moon check --target all --deny-warn
 
-# 3. Full test suite (36 tests incl. 4 README.mbt.md doc tests) on all 3 backends
+# 3. Full test suite (42 tests incl. 4 README.mbt.md doc tests) on all 3 backends
 moon test --target js --deny-warn
 moon test --target wasm-gc --deny-warn
 moon test --target native --deny-warn
@@ -124,7 +124,7 @@ python3 tools/bench_perf.py
 - **Bit-Exact Conformance**: **0-byte difference** between MoonBit (`js`, `wasm-gc`, `native`), Python 3 oracle, and C99 `gcc` oracle across all 12 boundary/multi-channel cases (`1..5121` samples, `1..8` channels, `1..16,777,215 Hz`) and both WAV fixtures (`examples/sine_440.wav`, `examples/stereo_chord.wav`), plus verified golden vectors against `gcc -O2`-compiled upstream `phoboslab/qoa` (`qoa.h`).
 - **3-Backend Parity**: **0-byte bitstream drift** across all 20 `cmd/audit_suite` workloads (max floating-point metric drift `3.553e-15`).
 - **Audio Quality (`6000` samples/ch @ `44.1 kHz`)**: `sine_440` `68.52 dB` SNR (`4.89x`), `sine_sweep` `71.38 dB` SNR (`4.89x`), `stereo_chord` `63.30 dB` SNR (`4.91x`), `surround_6ch` `47.91 dB` SNR (`4.93x`), `octa_8ch` `55.89 dB` SNR (`4.93x`).
-- **Release Throughput (`cmd/audit_suite`, 20 full workloads, median of 5 runs)**: Native **`29.51 ms`**, Wasm-GC **`56.82 ms`**, JS **`237.16 ms`**.
+- **Release Throughput (`cmd/audit_suite`, 20 full workloads, `moonc v1.0.0-rc3`, median of 5 runs)**: Native **`29.85 ms`**, Wasm-GC **`52.50 ms`**, JS **`234.23 ms`**.
 
 ---
 
@@ -150,7 +150,7 @@ moonbit-qoa/
 ├── signals.mbt                   # 8 deterministic synthetic audio test signals
 ├── audit.mbt                     # Pure MoonBit SHA-256 & QoaAuditCertificate
 ├── svg.mbt                       # Pure MoonBit SVG waveform & quantization residual renderer
-├── *_test.mbt / *_wbtest.mbt     # 32 unit, golden-vector, conformance, boundary & whitebox tests
+├── *_test.mbt / *_wbtest.mbt     # 38 unit, golden-vector, conformance, adversarial boundary & whitebox tests
 ├── cmd/{main,audit_suite,render_svg}/  # 3 runnable multi-backend CLI examples
 ├── js/                           # CommonJS foreign_library exports
 ├── examples/{sine_440.wav,stereo_chord.wav,public_consumer/}

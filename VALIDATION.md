@@ -6,7 +6,7 @@ This document records the reproducible bit-exact verification matrix, 3-backend 
 
 ## 1. Verified Toolchain & Environment
 
-- **MoonBit Compiler**: `moonc >= 1.0.0-rc1` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified locally on `moonc v1.0.0-rc1+3c0520448` / `moon 0.1.20261126` and configured for GitHub Actions `ubuntu-24.04` CI).
+- **MoonBit Compiler**: `moonc >= 1.0.0-rc1` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified locally on `moonc v1.0.0-rc3+59b6157b9` / `moon 0.1.20261218` and configured for GitHub Actions `ubuntu-24.04` CI).
 - **Compilation Backends**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) — all checked, tested, and release-built with `--deny-warn` and zero warnings.
 - **Runtime Dependencies**: Zero third-party dependencies (`moonbitlang/core` only), zero C FFI.
 - **License & Attribution Integrity**:
@@ -78,9 +78,9 @@ All **8 synthetic benchmark signals** (`44,100 Hz`, `6,000` samples/channel = 2 
 
 ---
 
-## 4. Test Suite Coverage (36 Tests Across All 3 Backends)
+## 4. Test Suite Coverage (42 Tests Across All 3 Backends)
 
-All **36 tests** pass on `js`, `wasm-gc`, and `native` under `--deny-warn`:
+All **42 tests** pass on `js`, `wasm-gc`, and `native` under `--deny-warn`:
 
 | Test File | Tests | Scope |
 | --- | :---: | --- |
@@ -88,7 +88,7 @@ All **36 tests** pass on `js`, `wasm-gc`, and `native` under `--deny-warn`:
 | `invariants_wbtest.mbt` | 4 | White-box big-endian u64 helpers, `sign_extend_i16`, negative arithmetic right shifts, `weights_penalty` activation threshold, and encoder/decoder LMS frame-boundary lockstep |
 | `streaming_wav_test.mbt` | 3 | Arbitrary irregular chunk streaming encoder parity vs `encode_pcm`, `QoaStreamDecoder` random seek & `decode_range` parity, RIFF/WAVE lossless round-trip & odd-padded `JUNK`/`LIST` chunk skipping |
 | `audit_svg_test.mbt` | 4 | FIPS 180-4 SHA-256 NIST vectors, all 8 synthetic signal audit certificates, transparent SNR + XML-escaped SVG generation, `min_snr_db` certification gate rejection |
-| `boundaries_test.mbt` | 3 | Strict byte-offset QOA decoder error diagnostics, `PcmAudio`/seek error bounds, and WAV header/format/truncation rejection |
+| `boundaries_test.mbt` | 9 | Strict byte-offset QOA decoder & multi-frame corruption diagnostics (frame-2 mismatch, oversized samples > 5120, mid-slice truncation, trailing garbage, inflated frame size), 4ch/5ch/7ch multi-frame + single-sample tail frame seek parity, partial tail slice unused-bit zeroing (`1..=19`), adversarial extreme LMS/sf=15 s16-clamp stability, WAV chunk overrun/zero-data/unaligned/short-fmt/bad-ch-sr rejection, `seek_frame` rewind & audit length-mismatch rejection |
 | `conformance_test.mbt` | 10 | Channel independence invariant, manual `encode_frame` parity, buffered `push_samples` guard, out-of-order `decode_frame_by_index` & `decode_frame_at`, variable-frame streaming binary-search seek, mid-stream format change handling, non-final static frame rejection, extended 18-byte `fmt ` & `data`-before-`fmt ` WAV parsing, 4-frame (`15,500` samples) exact squared-error accounting, SVG parameter bounds |
 | `README.mbt.md` | 4 | Executable `mbt check` public API documentation tests |
 
@@ -96,13 +96,13 @@ All **36 tests** pass on `js`, `wasm-gc`, and `native` under `--deny-warn`:
 
 ## 5. Release Performance Benchmarks
 
-Measured via [`tools/bench_perf.py`](tools/bench_perf.py) running the full 20-case `cmd/audit_suite` release binary (end-to-end process wall time, median of 5 runs after warmup, including full PCM generation, QOA encoding, decoding, streaming seek verification, WAV round-trip, SHA-256 hashing, and JSON output):
+Measured via [`tools/bench_perf.py`](tools/bench_perf.py) under `moonc v1.0.0-rc3+59b6157b9` running the full 20-case `cmd/audit_suite` release binary (end-to-end process wall time, median of 5 runs after warmup, including full PCM generation, QOA encoding, decoding, streaming seek verification, WAV round-trip, SHA-256 hashing, and JSON output):
 
 | Backend | Median Wall Time (20 Full Workloads) | Min Wall Time | Relative Speed vs JS |
 | --- | :---: | :---: | :---: |
-| **Native (`native --release`)** | **`29.51 ms`** | `25.65 ms` | **`8.04x`** |
-| **WebAssembly GC (`wasm-gc --release`)** | **`56.82 ms`** | `54.01 ms` | **`4.17x`** |
-| **JavaScript (`js --release`)** | **`237.16 ms`** | `211.24 ms` | `1.00x` |
+| **Native (`native --release`)** | **`29.85 ms`** | `28.01 ms` | **`7.85x`** |
+| **WebAssembly GC (`wasm-gc --release`)** | **`52.50 ms`** | `49.77 ms` | **`4.46x`** |
+| **JavaScript (`js --release`)** | **`234.23 ms`** | `212.88 ms` | `1.00x` |
 
 ---
 
