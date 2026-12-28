@@ -2,17 +2,17 @@
 
 ## 1. 项目名称
 
-MoonBit QOA：逐字节兼容 `phoboslab/qoa` 规范的纯 MoonBit 音频编解码、流式随机寻址、WAV I/O 与质量审计库（模块名 `moonport/qoa`）
+MoonBit QOA：逐字节兼容 `phoboslab/qoa` 规范的纯 MoonBit 音频编解码、流式随机寻址、WAV I/O 与质量审计库（模块名 `isk3987/qoa`）
 
 ## 2. 项目简介
 
-MoonBit QOA（`moonport/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`（Quite OK Audio，MIT 许可证）** 的 **100% 逐字节兼容（bit-exact）纯 MoonBit 1.0 移植与工程化交付项目**。项目在零第三方运行时依赖（仅依赖 `moonbitlang/core`）、零 C FFI 的前提下，完整忠实实现了 QOA 规范的全部定点数查表（`qoa_quant_tab`、`qoa_scalefactor_tab`、`qoa_reciprocal_tab`、`qoa_dequant_tab`）、4 抽头 Sign-Sign LMS 自适应预测器与权重增长惩罚、向零外舍入定点除法 `qoa_div`、16 档 scale factor 最小均方误差搜索与大端 64-bit slice 位打包；同时向上扩展了**任意分块流式编码器（`QoaStreamEncoder`）**、**O(1) 帧级随机寻址解码器（`QoaStreamDecoder`）**、**零依赖 RIFF/WAVE 16-bit PCM 编解码器**、**纯 MoonBit FIPS 180-4 SHA-256 质量与合规审计证书（`QoaAuditCertificate`）** 以及 **零依赖波形与量化残差对比 SVG 渲染器**。项目支持 JS、Wasm-GC、Native 三个后端，基于 `moonc >= 1.0.0-rc1`，经独立 Python 3 与 C99 `gcc` 基准引擎交叉验证全部用例 **0 字节偏差**。
+MoonBit QOA（`isk3987/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`（Quite OK Audio，MIT 许可证）** 的 **100% 逐字节兼容（bit-exact）纯 MoonBit 1.0 移植与工程化交付项目**。项目在零第三方运行时依赖（仅依赖 `moonbitlang/core`）、零 C FFI 的前提下，完整忠实实现了 QOA 规范的全部定点数查表（`qoa_quant_tab`、`qoa_scalefactor_tab`、`qoa_reciprocal_tab`、`qoa_dequant_tab`）、4 抽头 Sign-Sign LMS 自适应预测器与权重增长惩罚、向零外舍入定点除法 `qoa_div`、16 档 scale factor 最小均方误差搜索与大端 64-bit slice 位打包；同时向上扩展了**任意分块流式编码器（`QoaStreamEncoder`）**、**O(1) 帧级随机寻址解码器（`QoaStreamDecoder`）**、**零依赖 RIFF/WAVE 16-bit PCM 编解码器**、**纯 MoonBit FIPS 180-4 SHA-256 质量与合规审计证书（`QoaAuditCertificate`）** 以及 **零依赖波形与量化残差对比 SVG 渲染器**。项目支持 JS、Wasm-GC、Native 三个后端，基于 `moonc >= 1.0.0-rc1`，经独立 Python 3 与 C99 `gcc` 基准引擎交叉验证全部用例 **0 字节偏差**。
 
 ## 3. 项目方向与通用性说明
 
 - **方向**：开源基础多媒体库移植 / 音频编解码与 DSP 工具链 / CI 质量门禁。
-- **通用性**：QOA 以极简 3.2 bits/sample（约 5 倍压缩比）、固定帧结构（每帧内嵌完整 LMS 状态支持零解码前置开销的 O(1) 帧跳转）和透明听感著称，广泛应用于游戏引擎音效、嵌入式语音/提示音、Web/Wasm 轻量多媒体应用与离线音频处理管线。`moonport/qoa` 既可作为纯 MoonBit 包编译到浏览器 Wasm-GC 或原生二进制直接处理 `1..8` 声道、`1..16,777,215 Hz` 的任意长度 PCM/WAV 音频，也可通过 `js/` CommonJS 导出与零依赖 Node CLI `tools/qoa.cjs`（versioned JSON schema `"moonbit.qoa.v1"`）无缝接入自动化音频转码与 SNR 回归审计流水线。
-- **生态查重与相邻包差异说明（2026-12-24 核查）**：截至 2026-12-24，检索本地全量 4,130 包 `mooncakes.io` 索引与 GitHub 公开 MoonBit 仓库，音频领域已有相邻包覆盖通用音频封装与 DSP（`Sakuraqwq1/moonaudio@0.3.2`）、WAV 容器工具（`Ridge-Lab/moonwavkit@0.2.0`）、无损 FLAC 编解码（`0717lee/moonflac@0.2.4`）、Opus 编解码（`LL728/moonopus@0.2.2`）及 FFmpeg FFI 绑定（`milkbobo/ffmpeg-moonbit@0.5.0`），但检索结果中未发现 QOA（Quite OK Audio）编解码实现。与上述相邻包相比：`moonport/qoa` 专注补齐浏览器 Wasm-GC 游戏音效、Web 互动音频与轻量嵌入式场景下**零 C FFI、约 5 倍压缩比、纯定点低复杂度、且支持 O(1) 帧级随机寻址**的有损音频编解码能力；通过标准 16-bit 线性 PCM（`PcmAudio`）与 RIFF/WAVE 接口，下游应用既可独立使用，也可直接衔接 `Sakuraqwq1/moonaudio`、`Ridge-Lab/moonwavkit` 等生态音频包完成音频资产打包、按帧随机点播与构建期 SNR/SHA-256 自动化验收。
+- **通用性**：QOA 以极简 3.2 bits/sample（约 5 倍压缩比）、固定帧结构（每帧内嵌完整 LMS 状态支持零解码前置开销的 O(1) 帧跳转）和透明听感著称，广泛应用于游戏引擎音效、嵌入式语音/提示音、Web/Wasm 轻量多媒体应用与离线音频处理管线。`isk3987/qoa` 既可作为纯 MoonBit 包编译到浏览器 Wasm-GC 或原生二进制直接处理 `1..8` 声道、`1..16,777,215 Hz` 的任意长度 PCM/WAV 音频，也可通过 `js/` CommonJS 导出与零依赖 Node CLI `tools/qoa.cjs`（versioned JSON schema `"moonbit.qoa.v1"`）无缝接入自动化音频转码与 SNR 回归审计流水线。
+- **生态查重与相邻包差异说明（2026-12-28 实时核查）**：截至 2026-12-28，实时检索全量 **4,936 包 `mooncakes.io` 索引**与公开 GitHub MoonBit 仓库，检索结果中 **0 个 QOA（Quite OK Audio）音频编解码包**。音频与相邻格式领域已有包分别覆盖：通用音频封装与 DSP（`Sakuraqwq1/moonaudio@0.3.2`）、WAV 容器工具（`Ridge-Lab/moonwavkit@0.2.0`）、无损 FLAC 编解码（`0717lee/moonflac@0.2.4`、`Sakuraqwq1/moonflac-encoder@0.7.1`）、心理声学有损编码 Opus/MP3（`LL728/moonopus@0.2.2`、`Sakuraqwq1/moonmp3-encoder@0.3.4`）、蓝牙 LE Audio LC3 编解码（`liyun6666/moon_bluetooth_lc3_codec@0.3.3`）、FFmpeg FFI 绑定（`milkbobo/ffmpeg-moonbit@0.5.0`）以及同作者 Dominic Szablewski 设计的 QOI 图像格式实现（`Asterless/MoonQOI@0.1.3`）。与上述相邻包相比：`isk3987/qoa` 专注提供极简纯整数定点 4-tap Sign-Sign LMS 音频编解码——**零 FFT/MDCT 变换开销、零 C FFI、约 5 倍压缩比、每帧自包含状态实现 O(1) 帧级随机寻址，且与上游 C `phoboslab/qoa` (`qoa.h`) 达成 0 字节偏差对齐**；通过标准 16-bit 线性 PCM（`PcmAudio`）与 RIFF/WAVE 接口，下游应用既可独立用于浏览器 Wasm-GC 游戏音效、Web 互动音频与轻量嵌入式场景，也可直接衔接 `Sakuraqwq1/moonaudio`、`Ridge-Lab/moonwavkit` 等生态音频包完成音频资产打包、按帧随机点播与构建期 SNR/SHA-256 自动化验收。
 
 ## 4. 预期使用场景
 
@@ -48,6 +48,6 @@ MoonBit QOA（`moonport/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`�
 
 ## 8. 仓库与提交记录
 
-- **目标仓库**：`https://github.com/moonport/moonbit-qoa`
-- **Mooncakes 模块**：`moonport/qoa@0.1.0`（本地已通过 `moon package --list` 与 9 项对抗变异归档门禁，待绑定正式账号并发布 mooncakes.io 后支持 `moon add`）
-- **提交记录**：`main` 分支按模块与验证阶段规范提交（**11 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`）。
+- **目标仓库**：`https://github.com/isk3987/moonbit-qoa`
+- **Mooncakes 模块**：`isk3987/qoa@0.1.0`（本地已通过 `moon package --list` 与 9 项对抗变异归档门禁，待正式发布至 `mooncakes.io` 后开放安装）
+- **提交记录**：`main` 分支按模块与验证阶段规范提交（**12 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`）。

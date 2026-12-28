@@ -1,6 +1,6 @@
 # Validation & Verification Report (`VALIDATION.md`)
 
-This document records the reproducible bit-exact verification matrix, 3-backend parity measurements, release performance benchmarks, CLI contract results, package archive mutant gate results, and compatibility boundaries for **`moonport/qoa` (`moonbit-qoa`) `v0.1.0`**.
+This document records the reproducible bit-exact verification matrix, 3-backend parity measurements, release performance benchmarks, CLI contract results, package archive mutant gate results, and compatibility boundaries for **`isk3987/qoa` (`moonbit-qoa`) `v0.1.0`**.
 
 ---
 
@@ -108,9 +108,9 @@ Measured via [`tools/bench_perf.py`](tools/bench_perf.py) under `moonc v1.0.0-rc
 
 ## 6. Packaging, CLI Contracts & External Consumer Gates
 
-- **Mooncakes Package Archive (`tools/ci-package.py`)**: Verifies the real `moon package --list` ZIP archive (`moonport-qoa-0.1.0.zip`), OSI Apache-2.0 `LICENSE` SHA-256, upstream MIT `NOTICE` presence, exact MoonBit source sync, and rejects **9 adversarial mutant ZIP archives** (`missing-readme`, `altered-license`, `missing-notice`, `credential`, `build-artifact`, `unsafe-path`, `missing-encoder`, `stale-decoder`, `extra-source`).
+- **Mooncakes Package Archive (`tools/ci-package.py`)**: Verifies the real `moon package --list` ZIP archive (`isk3987-qoa-0.1.0.zip`), OSI Apache-2.0 `LICENSE` SHA-256, upstream MIT `NOTICE` presence, exact MoonBit source sync, and rejects **9 adversarial mutant ZIP archives** (`missing-readme`, `altered-license`, `missing-notice`, `credential`, `build-artifact`, `unsafe-path`, `missing-encoder`, `stale-decoder`, `extra-source`).
 - **Node.js CLI Contracts (`tools/ci-consumers.py`)**: **27 real subprocess checks** covering `--help`, `encode`, `decode`, `inspect`, `audit`, `bench`, `svg`, `--signal`, `--min-snr` exit `0`/`3`, `--out`, `--exclusive` atomic publish + overwrite refusal exit `2`, binary stdin `-`, Unicode + space paths across CWD, corrupted QOA/WAV inputs, and `"schema": "moonbit.qoa.v1"`.
-- **Standalone Public Consumer (`tools/ci-public-consumer.py`)**: Isolated `moon work` workspace importing `"moonport/qoa@0.1.0"` via `examples/public_consumer/`, passing `--deny-warn` and producing **0-byte diff** (`qoa=4888B`, `sha256=d2c696cdaee36857`, `snr=63.30 dB`, `svg=18436B`) on JS, Wasm-GC, and Native.
+- **Standalone Public Consumer (`tools/ci-public-consumer.py`)**: Isolated `moon work` workspace importing `"isk3987/qoa@0.1.0"` via `examples/public_consumer/`, passing `--deny-warn` and producing **0-byte diff** (`qoa=4888B`, `sha256=d2c696cdaee36857`, `snr=63.30 dB`, `svg=18436B`) on JS, Wasm-GC, and Native.
 
 ---
 

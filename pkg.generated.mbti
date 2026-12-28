@@ -1,5 +1,5 @@
 // Generated file, DON'T EDIT IT
-package "moonport/qoa"
+package "isk3987/qoa"
 
 import {
   "moonbitlang/core/debug",

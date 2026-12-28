@@ -1,6 +1,6 @@
 # References, Upstream Port Attribution & Provenance (`SOURCES.md`)
 
-`moonport/qoa` (`moonbit-qoa`) is a bit-exact, pure MoonBit (`moonc >= 1.0.0-rc1`) port of the **QOA ("Quite OK Audio")** lossy audio format originally designed and implemented in C by Dominic Szablewski (`phoboslab/qoa`), licensed under the **Apache License, Version 2.0** (`LICENSE`), accompanied by [`NOTICE`](NOTICE), with **zero third-party runtime dependencies** (`moonbitlang/core` only) and zero C FFI.
+`isk3987/qoa` (`moonbit-qoa`) is a bit-exact, pure MoonBit (`moonc >= 1.0.0-rc1`) port of the **QOA ("Quite OK Audio")** lossy audio format originally designed and implemented in C by Dominic Szablewski (`phoboslab/qoa`), licensed under the **Apache License, Version 2.0** (`LICENSE`), accompanied by [`NOTICE`](NOTICE), with **zero third-party runtime dependencies** (`moonbitlang/core` only) and zero C FFI.
 
 ## License Integrity
 
@@ -27,7 +27,7 @@
 
 ## Synthetic Audio Signals & Fixture Provenance
 
-All synthetic audio benchmarks in `signals.mbt` and binary fixtures under `examples/` are **100% original mathematical waveforms** generated deterministically by `moonport/qoa` itself and licensed under Apache-2.0. **No third-party copyrighted audio samples, recordings, or external `.wav`/`.qoa` files are copied or redistributed.**
+All synthetic audio benchmarks in `signals.mbt` and binary fixtures under `examples/` are **100% original mathematical waveforms** generated deterministically by `isk3987/qoa` itself and licensed under Apache-2.0. **No third-party copyrighted audio samples, recordings, or external `.wav`/`.qoa` files are copied or redistributed.**
 
 | Asset / Signal | File / Function | Provenance Category | License | Description |
 | --- | --- | --- | --- | --- |

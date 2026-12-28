@@ -1,5 +1,5 @@
 import {
-  "moonport/qoa",
+  "isk3987/qoa",
 }
 
 pkgtype(kind: "executable")

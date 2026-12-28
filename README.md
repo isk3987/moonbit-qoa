@@ -1,4 +1,4 @@
-# MoonBit QOA (`moonport/qoa`)
+# MoonBit QOA (`isk3987/qoa`)
 
 **Bit-exact pure MoonBit 1.0 port of [QOA — Quite OK Audio](https://github.com/phoboslab/qoa) (`phoboslab/qoa`)** with streaming chunked encoding, O(1) random-access seeking, zero-dependency RIFF/WAVE 16-bit PCM I/O, SHA-256 audio quality audit certificates, and standalone SVG waveform/residual visualization.
 
@@ -33,7 +33,7 @@
 Requires MoonBit `moonc >= 1.0.0-rc1`.
 
 ```bash
-moon add moonport/qoa@0.1.0
+moon add isk3987/qoa@0.1.0
 ```
 
 ### MoonBit Library Usage

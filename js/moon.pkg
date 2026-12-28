@@ -3,7 +3,7 @@ supported_targets = "js"
 pkgtype(kind: "foreign_library")
 
 import {
-  "moonport/qoa",
+  "isk3987/qoa",
 }
 
 options(

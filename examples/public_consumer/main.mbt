@@ -1,5 +1,5 @@
 ///|
-/// Standalone external consumer module exercising the public `moonport/qoa` API
+/// Standalone external consumer module exercising the public `isk3987/qoa` API
 /// across JS, Wasm-GC, and Native backends via `moon work`.
 fn main {
   // 1. Stereo chord encode -> decode -> audit
