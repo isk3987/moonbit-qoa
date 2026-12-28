@@ -49,5 +49,5 @@ MoonBit QOA（`isk3987/qoa`）是开源 C 语言音频格式 **`phoboslab/qoa`�
 ## 8. 仓库与提交记录
 
 - **目标仓库**：`https://github.com/isk3987/moonbit-qoa`
-- **Mooncakes 模块**：`isk3987/qoa@0.1.0`（已正式发布至 [mooncakes.io](https://mooncakes.io/docs/isk3987/qoa)，支持 `moon add isk3987/qoa@0.1.0`，线上校验和 `f90f60a32693ce3b925f181c68fa16febd92a811ee8d4453780d12a20528b298`，本地与 CI 均通过 `moon package --list` 及 9 项对抗变异归档门禁）
-- **提交记录与 CI 证据**：`main` 分支按模块与验证阶段规范提交（**13 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`），已在 `moonc v1.0.0-rc3` 下通过全绿 CI 验收（[GitHub Actions Run 52297930855](https://github.com/isk3987/moonbit-qoa/actions/runs/52297930855)）。
+- **Mooncakes 模块**：`isk3987/qoa@0.2.0`（已正式发布至 [mooncakes.io](https://mooncakes.io/docs/isk3987/qoa)，支持 `moon add isk3987/qoa@0.2.0`，线上校验和 `a5486459cdc053f905da846e8102e9cbc4e7978b4098888fd6558ce8c025a703`，本地与 CI 均通过 `moon package --list` 及 9 项对抗变异归档门禁）
+- **提交记录与 CI 证据**：`main` 分支按模块与验证阶段规范提交（**16 个清晰提交**，无空提交、无构建产物污染），配套完整 GitHub Actions 11 步 CI 工作流（`.github/workflows/ci.yml`），已在 `moonc v1.0.0-rc3` 下通过全绿 CI 验收（[GitHub Actions Run 52331006095](https://github.com/isk3987/moonbit-qoa/actions/runs/52331006095)）。
