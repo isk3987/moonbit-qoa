@@ -163,6 +163,23 @@ test "streaming QOA mid-stream format change decodes per-frame via QoaStreamDeco
   assert_eq(info1.channels, 2)
   assert_eq(info1.samplerate, 48000)
   assert_eq(pcm1.length(), 60)
+
+  // Exact per-frame duration on variable-rate streaming file: 40/22050 + 30/48000
+  let info = @qoa.inspect_qoa(stream).unwrap()
+  let expected_dur = 40.0 / 22050.0 + 30.0 / 48000.0
+  assert_true((info.duration_sec - expected_dur).abs() < 1.0e-12)
+
+  // decode_range succeeds within uniform segment 1 (samples 40..70, 2ch @ 48000 Hz)
+  let seg1 = sdec.decode_range(45, 10).unwrap()
+  assert_eq(seg1.channels, 2)
+  assert_eq(seg1.samplerate, 48000)
+  assert_eq(seg1.samples_per_channel(), 10)
+  for k in 0..<(10 * 2) {
+    assert_eq(seg1.samples[k], pcm1[5 * 2 + k])
+  }
+
+  // decode_range crossing format boundary (segment 0 -> segment 1) rejected fail-closed
+  assert_true(sdec.decode_range(35, 15) is Err(FrameHeaderMismatch(_, _)))
 }
 
 ///|

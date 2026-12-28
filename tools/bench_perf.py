@@ -19,7 +19,7 @@ def artifact_cmd(target: str) -> list[str]:
         return ["moonrun", str(ROOT / "_build" / "wasm-gc" / "release" / "build" / "cmd" / "audit_suite" / "audit_suite.wasm")]
     if target == "native":
         exe = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "audit_suite" / (
-            "audit_suite.exe" if os.name == "nt" else "audit_suite.exe"
+            "audit_suite.exe" if os.name == "nt" else "audit_suite"
         )
         if not exe.exists():
             exe = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "audit_suite" / "audit_suite"

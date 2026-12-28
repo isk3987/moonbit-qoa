@@ -28,6 +28,7 @@ pub struct QoaStreamEncoder {
   pending : Array[Int32]
   mut encoded_samples_count : Int32
   mut encoded_frames_count : Int32
+  mut encoded_sq_error : Int64
 }
 
 ///|
@@ -56,6 +57,7 @@ pub fn QoaStreamEncoder::new(
     pending: [],
     encoded_samples_count: 0,
     encoded_frames_count: 0,
+    encoded_sq_error: 0L,
   })
 }
 
@@ -83,6 +85,14 @@ pub fn QoaStreamEncoder::encoded_samples(self : QoaStreamEncoder) -> Int32 {
 /// Number of encoded QOA frames emitted so far.
 pub fn QoaStreamEncoder::encoded_frames(self : QoaStreamEncoder) -> Int32 {
   self.encoded_frames_count
+}
+
+///|
+/// Cumulative integer squared error across all samples emitted into frames so far.
+pub fn QoaStreamEncoder::encoded_squared_error(
+  self : QoaStreamEncoder,
+) -> Int64 {
+  self.encoded_sq_error
 }
 
 ///|
@@ -136,22 +146,29 @@ pub fn QoaStreamEncoder::encode_frame(
   if frame_len > QOA_FRAME_LEN {
     return Err(InvalidSampleCount(0, frame_len))
   }
-  match
-    encode_frame(
-      interleaved_pcm,
-      0,
-      frame_len,
-      self.channels,
-      self.samplerate,
-      self.lms_states,
-    ) {
-    Ok(bytes) => {
-      self.encoded_samples_count = self.encoded_samples_count + frame_len
-      self.encoded_frames_count = self.encoded_frames_count + 1
-      Ok(bytes)
+  for i in 0..<interleaved_pcm.length() {
+    let s = interleaved_pcm[i]
+    if s < -32768 || s > 32767 {
+      return Err(SampleOutOfRange(i, s))
     }
-    Err(e) => Err(e)
   }
+  let slices = (frame_len + QOA_SLICE_LEN - 1) / QOA_SLICE_LEN
+  let frame_size = qoa_frame_size(self.channels, slices)
+  let buf : FixedArray[Byte] = FixedArray::make(frame_size, b'\x00')
+  let (written, frame_err) = encode_frame_into(
+    interleaved_pcm,
+    0,
+    frame_len,
+    self.channels,
+    self.samplerate,
+    self.lms_states,
+    buf,
+    0,
+  )
+  self.encoded_samples_count = self.encoded_samples_count + frame_len
+  self.encoded_frames_count = self.encoded_frames_count + 1
+  self.encoded_sq_error = self.encoded_sq_error + frame_err
+  Ok(Bytes::makei(written, fn(i) { buf[i] }))
 }
 
 ///|
@@ -187,7 +204,7 @@ pub fn QoaStreamEncoder::push_samples(
     let frame_size = qoa_max_frame_size(self.channels)
     let buf : FixedArray[Byte] = FixedArray::make(frame_size, b'\x00')
     let sample_start = consumed_elems / self.channels
-    let (written, _) = encode_frame_into(
+    let (written, frame_err) = encode_frame_into(
       self.pending,
       sample_start,
       QOA_FRAME_LEN,
@@ -201,6 +218,7 @@ pub fn QoaStreamEncoder::push_samples(
     consumed_elems = consumed_elems + frame_elems
     self.encoded_samples_count = self.encoded_samples_count + QOA_FRAME_LEN
     self.encoded_frames_count = self.encoded_frames_count + 1
+    self.encoded_sq_error = self.encoded_sq_error + frame_err
   }
 
   if consumed_elems > 0 {
@@ -226,7 +244,7 @@ pub fn QoaStreamEncoder::flush(
   let slices = (frame_len + QOA_SLICE_LEN - 1) / QOA_SLICE_LEN
   let frame_size = qoa_frame_size(self.channels, slices)
   let buf : FixedArray[Byte] = FixedArray::make(frame_size, b'\x00')
-  let (written, _) = encode_frame_into(
+  let (written, frame_err) = encode_frame_into(
     self.pending,
     0,
     frame_len,
@@ -239,6 +257,7 @@ pub fn QoaStreamEncoder::flush(
   self.pending.clear()
   self.encoded_samples_count = self.encoded_samples_count + frame_len
   self.encoded_frames_count = self.encoded_frames_count + 1
+  self.encoded_sq_error = self.encoded_sq_error + frame_err
   Ok(Some(Bytes::makei(written, fn(i) { buf[i] })))
 }
 
@@ -445,27 +464,42 @@ pub fn QoaStreamDecoder::decode_range(
   if sample_count <= 0 {
     return Err(InvalidSampleCount(0, sample_count))
   }
-  if start_sample < 0 || start_sample + sample_count > total {
-    return Err(InvalidSeekTarget(start_sample + sample_count - 1, total))
+  // Overflow-safe bounds check (avoids Int32 wraparound on start_sample + sample_count)
+  if start_sample < 0 ||
+    start_sample >= total ||
+    sample_count > total - start_sample {
+    let bad_end = if start_sample < 0 {
+      start_sample
+    } else {
+      let end64 = start_sample.to_int64() + sample_count.to_int64() - 1L
+      if end64 > 0x7FFFFFFFL {
+        0x7FFFFFFF
+      } else {
+        end64.to_int()
+      }
+    }
+    return Err(InvalidSeekTarget(bad_end, total))
   }
-  let channels = self.info.desc.channels
-  let samplerate = self.info.desc.samplerate
   let mut in_frame_offset = match self.seek_sample(start_sample) {
     Ok(off) => off
     Err(e) => return Err(e)
   }
+  // Use the starting frame's channels/samplerate so multi-segment streaming files can
+  // extract uniform windows from any segment while still rejecting mid-range changes.
+  let first_info = self.info.frames[self.cursor_frame]
+  let channels = first_info.channels
+  let samplerate = first_info.samplerate
   let out = Array::make(sample_count * channels, 0)
   let mut written_samples = 0
 
   while written_samples < sample_count {
-    let (frame_pcm, finfo) = match self.decode_next_frame() {
-      Ok(Some(v)) => v
-      Ok(None) =>
-        return Err(
-          TruncatedData(self.data.length(), sample_count - written_samples, 0),
-        )
-      Err(e) => return Err(e)
+    if self.cursor_frame >= self.info.frames.length() {
+      return Err(
+        TruncatedData(self.data.length(), sample_count - written_samples, 0),
+      )
     }
+    let finfo = self.info.frames[self.cursor_frame]
+    self.cursor_frame = self.cursor_frame + 1
     if finfo.channels != channels || finfo.samplerate != samplerate {
       return Err(
         FrameHeaderMismatch(
@@ -476,12 +510,16 @@ pub fn QoaStreamDecoder::decode_range(
     }
     let avail = finfo.samples - in_frame_offset
     let take = qoa_clamp(sample_count - written_samples, 0, avail)
-    let src_base = in_frame_offset * channels
-    let dst_base = written_samples * channels
-    let copy_elems = take * channels
-    for i in 0..<copy_elems {
-      out[dst_base + i] = frame_pcm[src_base + i]
-    }
+    decode_frame_window_into(
+      self.data,
+      finfo.byte_offset,
+      finfo.samples,
+      channels,
+      in_frame_offset,
+      take,
+      out,
+      written_samples,
+    )
     written_samples = written_samples + take
     in_frame_offset = 0
   }

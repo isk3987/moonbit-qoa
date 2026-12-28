@@ -51,6 +51,8 @@ pub fn encode_pcm_with_error(PcmAudio) -> Result[(Bytes, Int64), QoaError]
 
 pub fn encode_wav(PcmAudio) -> Result[Bytes, QoaError]
 
+pub fn encode_wav_extensible(PcmAudio, channel_mask? : UInt32?) -> Result[Bytes, QoaError]
+
 pub fn generate_signal(String, samplerate? : Int32, samples_per_channel? : Int32) -> Result[PcmAudio, QoaError]
 
 pub fn generate_sine(Int32, Int32, Int32, Double, Double) -> Result[PcmAudio, QoaError]
@@ -108,8 +110,14 @@ pub(all) struct PcmAudio {
 pub fn PcmAudio::channel_samples(Self, Int32) -> Result[Array[Int32], QoaError]
 pub fn PcmAudio::desc(Self) -> QoaDesc
 pub fn PcmAudio::duration_sec(Self) -> Double
+pub fn PcmAudio::from_normalized_f64(Int32, Int32, Array[Double]) -> Result[Self, QoaError]
+pub fn PcmAudio::from_pcm16_le_bytes(Int32, Int32, Bytes) -> Result[Self, QoaError]
+pub fn PcmAudio::from_planar(Int32, Array[Array[Int32]]) -> Result[Self, QoaError]
 pub fn PcmAudio::new(Int32, Int32, Array[Int32]) -> Result[Self, QoaError]
 pub fn PcmAudio::samples_per_channel(Self) -> Int32
+pub fn PcmAudio::to_normalized_f64(Self) -> Array[Double]
+pub fn PcmAudio::to_pcm16_le_bytes(Self) -> Bytes
+pub fn PcmAudio::to_planar(Self) -> Array[Array[Int32]]
 pub fn PcmAudio::validate(Self) -> Result[Unit, QoaError]
 
 #derive(Eq, @debug.Debug, @json.ToJson)
@@ -244,10 +252,12 @@ pub struct QoaStreamEncoder {
   pending : Array[Int32]
   mut encoded_samples_count : Int32
   mut encoded_frames_count : Int32
+  mut encoded_sq_error : Int64
 }
 pub fn QoaStreamEncoder::encode_frame(Self, Array[Int32]) -> Result[Bytes, QoaError]
 pub fn QoaStreamEncoder::encoded_frames(Self) -> Int32
 pub fn QoaStreamEncoder::encoded_samples(Self) -> Int32
+pub fn QoaStreamEncoder::encoded_squared_error(Self) -> Int64
 pub fn QoaStreamEncoder::finalize_header(Self) -> Bytes
 pub fn QoaStreamEncoder::flush(Self) -> Result[Bytes?, QoaError]
 pub fn QoaStreamEncoder::header_bytes(Self) -> Bytes

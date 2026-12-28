@@ -131,9 +131,9 @@ pub fn qoa_max_frame_size(channels : Int32) -> Int32 {
 
 ///|
 /// Compute the exact encoded file size in bytes for a static QOA stream with
-/// `channels` channels and `samples_per_channel` samples per channel.
+/// `channels` channels (`1..=8`) and `samples_per_channel` samples per channel.
 pub fn qoa_encoded_size(channels : Int32, samples_per_channel : Int32) -> Int32 {
-  if channels <= 0 || samples_per_channel <= 0 {
+  if channels < 1 || channels > QOA_MAX_CHANNELS || samples_per_channel <= 0 {
     return 0
   }
   let num_frames = (samples_per_channel + QOA_FRAME_LEN - 1) / QOA_FRAME_LEN
@@ -236,4 +236,154 @@ pub fn PcmAudio::channel_samples(
     out[i] = self.samples[i * self.channels + channel]
   }
   Ok(out)
+}
+
+///|
+/// Construct a validated `PcmAudio` buffer from raw interleaved signed 16-bit
+/// little-endian PCM bytes (`data.length()` must be a positive multiple of `2 * channels`).
+pub fn PcmAudio::from_pcm16_le_bytes(
+  channels : Int32,
+  samplerate : Int32,
+  data : Bytes,
+) -> Result[PcmAudio, QoaError] {
+  if channels < 1 || channels > QOA_MAX_CHANNELS {
+    return Err(InvalidChannels(0, channels))
+  }
+  if samplerate < 1 || samplerate > QOA_MAX_SAMPLERATE {
+    return Err(InvalidSampleRate(0, samplerate))
+  }
+  if data.length() == 0 {
+    return Err(InvalidSampleCount(0, 0))
+  }
+  let frame_bytes = channels * 2
+  if data.length() % frame_bytes != 0 {
+    let expected = (data.length() / frame_bytes + 1) * frame_bytes
+    return Err(SampleBufferLengthMismatch(expected, data.length()))
+  }
+  let total_samples = data.length() / 2
+  let samples = Array::make(total_samples, 0)
+  for i in 0..<total_samples {
+    let u = data[i * 2].to_int() | (data[i * 2 + 1].to_int() << 8)
+    samples[i] = sign_extend_i16(u)
+  }
+  Ok({ channels, samplerate, samples, })
+}
+
+///|
+/// Serialize this `PcmAudio` buffer as raw interleaved signed 16-bit little-endian PCM bytes.
+pub fn PcmAudio::to_pcm16_le_bytes(self : PcmAudio) -> Bytes {
+  let n = self.samples.length()
+  let buf : FixedArray[Byte] = FixedArray::make(n * 2, b'\x00')
+  for i in 0..<n {
+    let u = self.samples[i] & 0xFFFF
+    buf[i * 2] = (u & 0xFF).to_byte()
+    buf[i * 2 + 1] = ((u >> 8) & 0xFF).to_byte()
+  }
+  Bytes::makei(n * 2, fn(i) { buf[i] })
+}
+
+///|
+/// Construct a validated `PcmAudio` buffer from planar per-channel sample arrays
+/// (e.g. audio engine / DSP channel buffers where `channel_buffers[c][i]` is sample `i` of channel `c`).
+pub fn PcmAudio::from_planar(
+  samplerate : Int32,
+  channel_buffers : Array[Array[Int32]],
+) -> Result[PcmAudio, QoaError] {
+  let channels = channel_buffers.length()
+  if channels < 1 || channels > QOA_MAX_CHANNELS {
+    return Err(InvalidChannels(0, channels))
+  }
+  if samplerate < 1 || samplerate > QOA_MAX_SAMPLERATE {
+    return Err(InvalidSampleRate(0, samplerate))
+  }
+  let spc = channel_buffers[0].length()
+  if spc == 0 {
+    return Err(InvalidSampleCount(0, 0))
+  }
+  for c in 1..<channels {
+    if channel_buffers[c].length() != spc {
+      return Err(SampleBufferLengthMismatch(spc, channel_buffers[c].length()))
+    }
+  }
+  let samples = Array::make(spc * channels, 0)
+  for i in 0..<spc {
+    for c in 0..<channels {
+      let s = channel_buffers[c][i]
+      if s < -32768 || s > 32767 {
+        return Err(SampleOutOfRange(i * channels + c, s))
+      }
+      samples[i * channels + c] = s
+    }
+  }
+  Ok({ channels, samplerate, samples, })
+}
+
+///|
+/// Deinterleave this `PcmAudio` buffer into planar per-channel arrays (`Array[Array[Int32]]`).
+pub fn PcmAudio::to_planar(self : PcmAudio) -> Array[Array[Int32]] {
+  let spc = self.samples_per_channel()
+  let ch = self.channels
+  Array::makei(ch, fn(c) {
+    Array::makei(spc, fn(i) { self.samples[i * ch + c] })
+  })
+}
+
+///|
+/// Construct a validated `PcmAudio` buffer from interleaved normalized floating-point
+/// samples in `[-1.0, 1.0]` (Web Audio API / DSP convention), clamping out-of-band magnitudes
+/// to `[-32768, 32767]` and rejecting `NaN` or `Infinity` fail-closed.
+pub fn PcmAudio::from_normalized_f64(
+  channels : Int32,
+  samplerate : Int32,
+  normalized : Array[Double],
+) -> Result[PcmAudio, QoaError] {
+  if channels < 1 || channels > QOA_MAX_CHANNELS {
+    return Err(InvalidChannels(0, channels))
+  }
+  if samplerate < 1 || samplerate > QOA_MAX_SAMPLERATE {
+    return Err(InvalidSampleRate(0, samplerate))
+  }
+  if normalized.length() == 0 {
+    return Err(InvalidSampleCount(0, 0))
+  }
+  if normalized.length() % channels != 0 {
+    let expected = (normalized.length() / channels + 1) * channels
+    return Err(SampleBufferLengthMismatch(expected, normalized.length()))
+  }
+  let samples = Array::make(normalized.length(), 0)
+  for i in 0..<normalized.length() {
+    let v = normalized[i]
+    if v.is_nan() || v.is_inf() {
+      return Err(
+        InvalidParameter(
+          "non-finite floating-point PCM sample at index " + i.to_string(),
+        ),
+      )
+    }
+    let scaled = if v <= -1.0 {
+      -32768
+    } else if v >= 1.0 {
+      32767
+    } else if v >= 0.0 {
+      qoa_clamp_s16((v * 32767.0 + 0.5).to_int())
+    } else {
+      qoa_clamp_s16((v * 32768.0 - 0.5).to_int())
+    }
+    samples[i] = scaled
+  }
+  Ok({ channels, samplerate, samples, })
+}
+
+///|
+/// Convert interleaved 16-bit signed PCM samples to normalized `[-1.0, 1.0]` floating-point
+/// values (`sample / 32768.0` for negative, `sample / 32767.0` for positive) for Web Audio / DSP interop.
+pub fn PcmAudio::to_normalized_f64(self : PcmAudio) -> Array[Double] {
+  Array::makei(self.samples.length(), fn(i) {
+    let s = self.samples[i]
+    if s < 0 {
+      s.to_double() / 32768.0
+    } else {
+      s.to_double() / 32767.0
+    }
+  })
 }

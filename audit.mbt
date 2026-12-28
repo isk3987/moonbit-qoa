@@ -198,6 +198,9 @@ pub fn audit_qoa_against_pcm(
   qoa_bytes : Bytes,
   min_snr_db~ : Double = 0.0,
 ) -> Result[(PcmAudio, QoaAuditCertificate), QoaError] {
+  if min_snr_db.is_nan() || min_snr_db.is_inf() {
+    return Err(InvalidParameter("min_snr_db must be a finite number"))
+  }
   match original.validate() {
     Err(e) => return Err(e)
     Ok(_) => ()
@@ -211,12 +214,16 @@ pub fn audit_qoa_against_pcm(
     Err(e) => return Err(e)
   }
 
-  let issues : Array[String] = []
-  let header_valid = info.desc.channels == original.channels &&
-    info.desc.samplerate == original.samplerate &&
-    info.desc.samples == original.samples_per_channel()
-  if !header_valid {
-    issues.push("QOA stream header metadata disagrees with original PCM")
+  if decoded.channels != original.channels {
+    return Err(
+      FrameHeaderMismatch(
+        QOA_HEADER_SIZE,
+        "QOA channel count " +
+        decoded.channels.to_string() +
+        " != original PCM channels " +
+        original.channels.to_string(),
+      ),
+    )
   }
   if decoded.samples.length() != original.samples.length() {
     return Err(
@@ -227,35 +234,60 @@ pub fn audit_qoa_against_pcm(
     )
   }
 
-  // Verify random-access streaming seek decoder matches full decode bit-for-bit
+  let issues : Array[String] = []
+  let header_valid = info.desc.channels == original.channels &&
+    info.desc.samplerate == original.samplerate &&
+    info.desc.samples == original.samples_per_channel()
+  if !header_valid {
+    issues.push("QOA stream header metadata disagrees with original PCM")
+  }
+
+  // Verify random-access streaming seek decoder across forward cross-boundary/tail jump
+  // and backward rewind to frame 0.
   let stream_seek_exact = match QoaStreamDecoder::new(qoa_bytes) {
     Err(_) => false
     Ok(sdec) => {
       let total = original.samples_per_channel()
-      let start = if total > QOA_FRAME_LEN + 17 {
-        QOA_FRAME_LEN - 13
+      let probes : Array[(Int32, Int32)] = []
+      if total > QOA_FRAME_LEN + 17 {
+        let cross = QOA_FRAME_LEN - 13
+        probes.push((cross, qoa_clamp(total - cross, 1, 64)))
+        probes.push((0, qoa_clamp(total, 1, 16)))
       } else if total > 25 {
-        total / 2
+        let mid = total / 2
+        probes.push((mid, qoa_clamp(total - mid, 1, 32)))
+        probes.push((0, 16))
       } else {
-        0
+        probes.push((0, total))
       }
-      let span = qoa_clamp(total - start, 1, 64)
-      match sdec.decode_range(start, span) {
-        Err(_) => false
-        Ok(sub) => {
-          let mut exact = sub.samples.length() == span * original.channels
-          if exact {
+
+      let mut all_exact = true
+      for probe in probes {
+        let (start, span) = probe
+        match sdec.decode_range(start, span) {
+          Err(_) => {
+            all_exact = false
+            break
+          }
+          Ok(sub) => {
+            if sub.samples.length() != span * original.channels {
+              all_exact = false
+              break
+            }
             for k in 0..<(span * original.channels) {
               if sub.samples[k] !=
                 decoded.samples[start * original.channels + k] {
-                exact = false
+                all_exact = false
                 break
               }
             }
+            if !all_exact {
+              break
+            }
           }
-          exact
         }
       }
+      all_exact
     }
   }
   if !stream_seek_exact {
@@ -332,7 +364,7 @@ pub fn audit_qoa_against_pcm(
   let overall_snr_db = compute_snr_db(total_sig_sq, total_err_sq)
   let overall_psnr_db = compute_psnr_db(overall_mse)
 
-  if min_snr_db > 0.0 && overall_snr_db < min_snr_db {
+  if overall_snr_db < min_snr_db {
     issues.push(
       "overall SNR " +
       overall_snr_db.to_string() +

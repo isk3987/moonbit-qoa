@@ -129,6 +129,102 @@ pub fn decode_qoa_to_wav_json(qoa_bytes : Bytes) -> String {
 }
 
 ///|
+/// Decode a 16-bit PCM (or WAVE_FORMAT_EXTENSIBLE PCM) WAV buffer, encode to streaming QOA
+/// (`samples == 0` header via `QoaStreamEncoder`), audit quality, and return JSON.
+#export_name("encode_wav_streaming_json")
+pub fn encode_wav_streaming_json(wav_bytes : Bytes) -> String {
+  let out : Json = match @qoa.decode_wav(wav_bytes) {
+    Err(e) => error_envelope(e)
+    Ok(pcm) =>
+      match
+        @qoa.QoaStreamEncoder::new(
+          pcm.channels,
+          pcm.samplerate,
+          total_samples=0,
+        ) {
+        Err(e) => error_envelope(e)
+        Ok(enc) => {
+          let parts : Array[Bytes] = [enc.header_bytes()]
+          match enc.push_samples(pcm.samples) {
+            Err(e) => error_envelope(e)
+            Ok(frames) => {
+              for f in frames {
+                parts.push(f)
+              }
+              match enc.flush() {
+                Err(e) => error_envelope(e)
+                Ok(tail_opt) => {
+                  match tail_opt {
+                    Some(tail) => parts.push(tail)
+                    None => ()
+                  }
+                  let qoa_bytes = @qoa.concat_bytes(parts)
+                  match @qoa.audit_qoa_against_pcm(pcm, qoa_bytes) {
+                    Err(e) => error_envelope(e)
+                    Ok((_, cert)) =>
+                      {
+                        "ok": ToJson::to_json(true),
+                        "schema": ToJson::to_json(SCHEMA_V1),
+                        "is_streaming": ToJson::to_json(true),
+                        "qoa_base64": ToJson::to_json(
+                          bytes_to_base64(qoa_bytes),
+                        ),
+                        "audit": ToJson::to_json(cert),
+                      }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+  }
+  out.stringify()
+}
+
+///|
+/// Randomly seek to `start_sample` in a QOA bitstream and decode `sample_count` samples/ch
+/// using O(1) static (or O(log F) streaming) frame indexing, returning WAV + SHA-256 metadata.
+#export_name("seek_qoa_range_json")
+pub fn seek_qoa_range_json(
+  qoa_bytes : Bytes,
+  start_sample : Int32,
+  sample_count : Int32,
+) -> String {
+  let out : Json = match @qoa.QoaStreamDecoder::new(qoa_bytes) {
+    Err(e) => error_envelope(e)
+    Ok(sdec) => {
+      let info = sdec.file_info()
+      match sdec.decode_range(start_sample, sample_count) {
+        Err(e) => error_envelope(e)
+        Ok(window) =>
+          match @qoa.encode_wav(window) {
+            Err(e) => error_envelope(e)
+            Ok(wav_bytes) =>
+              {
+                "ok": ToJson::to_json(true),
+                "schema": ToJson::to_json(SCHEMA_V1),
+                "start_sample": ToJson::to_json(start_sample),
+                "sample_count": ToJson::to_json(sample_count),
+                "channels": ToJson::to_json(window.channels),
+                "samplerate": ToJson::to_json(window.samplerate),
+                "total_samples": ToJson::to_json(info.desc.samples),
+                "is_streaming": ToJson::to_json(info.is_streaming),
+                "wav_base64": ToJson::to_json(bytes_to_base64(wav_bytes)),
+                "wav_bytes": ToJson::to_json(wav_bytes.length()),
+                "qoa_sha256_hex": ToJson::to_json(@qoa.sha256_hex(qoa_bytes)),
+                "window_pcm_sha256_hex": ToJson::to_json(
+                  @qoa.sha256_pcm_hex(window),
+                ),
+              }
+          }
+      }
+    }
+  }
+  out.stringify()
+}
+
+///|
 /// Inspect QOA bitstream headers, frame table, LMS states, bitrate, and SHA-256 without full PCM decode.
 #export_name("inspect_qoa_json")
 pub fn inspect_qoa_json(qoa_bytes : Bytes) -> String {

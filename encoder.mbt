@@ -63,9 +63,10 @@ fn encode_frame_into(
       let init_w2 = cur_lms.w2
       let init_w3 = cur_lms.w3
 
-      let mut best_rank : UInt64 = 0xFFFFFFFFFFFFFFFFUL
-      let mut best_error : UInt64 = 0xFFFFFFFFFFFFFFFFUL
-      let mut best_slice : UInt64 = 0UL
+      let mut best_rank : Double = 1.0e30
+      let mut best_error : Double = 0.0
+      let mut best_slice_hi : UInt32 = 0U
+      let mut best_slice_lo : UInt32 = 0U
       let mut best_h0 = init_h0
       let mut best_h1 = init_h1
       let mut best_h2 = init_h2
@@ -77,9 +78,12 @@ fn encode_frame_into(
       let mut best_scalefactor = 0
       let prev_sf = prev_scalefactor[c]
 
-      // Search all 16 scalefactors starting from the previous slice's winner
+      // Search all 16 scalefactors starting from the previous slice's winner.
+      // Exact integer rank/error fit in 37 bits (<= 8.66e10 << 2^53), so IEEE-754 Double
+      // is 100% exact while avoiding 64-bit integer allocation overhead on JS/Wasm-GC.
       for sfi in 0..<16 {
         let scalefactor = (sfi + prev_sf) & 15
+        let reciprocal = qoa_reciprocal_tab[scalefactor]
         let deq_row = qoa_dequant_tab[scalefactor]
 
         let mut h0 = init_h0
@@ -91,20 +95,42 @@ fn encode_frame_into(
         let mut w2 = init_w2
         let mut w3 = init_w3
 
-        let mut slice = scalefactor.to_uint64()
-        let mut current_rank : UInt64 = 0UL
-        let mut current_error : UInt64 = 0UL
+        let mut slice_hi : UInt32 = 0U
+        let mut slice_lo : UInt32 = scalefactor.reinterpret_as_uint()
+        let mut current_rank : Double = 0.0
+        let mut current_error : Double = 0.0
 
         let mut si = slice_start
         while si < slice_end {
           let sample = samples[si]
           let predicted = (w0 * h0 + w1 * h1 + w2 * h2 + w3 * h3) >> 13
           let residual = sample - predicted
-          let scaled = qoa_div(residual, scalefactor)
-          let clamped = qoa_clamp(scaled, -8, 8)
+
+          // Inlined bit-exact qoa_div(residual, scalefactor) using hoisted reciprocal
+          let mut scaled = (residual * reciprocal + (1 << 15)) >> 16
+          let sign_v = (if residual > 0 { 1 } else { 0 }) -
+            (if residual < 0 { 1 } else { 0 })
+          let sign_n = (if scaled > 0 { 1 } else { 0 }) -
+            (if scaled < 0 { 1 } else { 0 })
+          scaled = scaled + sign_v - sign_n
+
+          let clamped = if scaled < -8 {
+            -8
+          } else if scaled > 8 {
+            8
+          } else {
+            scaled
+          }
           let quantized = qoa_quant_tab[clamped + 8]
           let dequantized = deq_row[quantized]
-          let reconstructed = qoa_clamp_s16(predicted + dequantized)
+          let sum = predicted + dequantized
+          let reconstructed = if sum < -32768 {
+            -32768
+          } else if sum > 32767 {
+            32767
+          } else {
+            sum
+          }
 
           let mut weights_penalty = (
               (w0 * w0 + w1 * w1 + w2 * w2 + w3 * w3) >> 18
@@ -114,15 +140,13 @@ fn encode_frame_into(
             weights_penalty = 0
           }
 
-          let err = (sample - reconstructed).to_int64()
-          let error_sq = (err * err).reinterpret_as_uint64()
-          let wp_sq = (weights_penalty * weights_penalty)
-            .to_int64()
-            .reinterpret_as_uint64()
+          let err_d = (sample - reconstructed).to_double()
+          let error_sq = err_d * err_d
+          let wp_sq = (weights_penalty * weights_penalty).to_double()
 
           current_rank = current_rank + error_sq + wp_sq
           current_error = current_error + error_sq
-          if current_rank > best_rank {
+          if current_rank >= best_rank {
             break
           }
 
@@ -136,14 +160,16 @@ fn encode_frame_into(
           h2 = h3
           h3 = reconstructed
 
-          slice = (slice << 3) | quantized.to_uint64()
+          slice_hi = (slice_hi << 3) | (slice_lo >> 29)
+          slice_lo = (slice_lo << 3) | quantized.reinterpret_as_uint()
           si = si + channels
         }
 
         if current_rank < best_rank {
           best_rank = current_rank
           best_error = current_error
-          best_slice = slice
+          best_slice_hi = slice_hi
+          best_slice_lo = slice_lo
           best_h0 = h0
           best_h1 = h1
           best_h2 = h2
@@ -165,10 +191,13 @@ fn encode_frame_into(
       cur_lms.w1 = best_w1
       cur_lms.w2 = best_w2
       cur_lms.w3 = best_w3
-      total_error = total_error + best_error.reinterpret_as_int64()
+      total_error = total_error + best_error.to_int64()
 
       // Left-align partial final slice so unused rightmost 3-bit slots are zero
-      best_slice = best_slice << ((QOA_SLICE_LEN - slice_len) * 3)
+      let best_slice = (
+          (best_slice_hi.to_uint64() << 32) | best_slice_lo.to_uint64()
+        ) <<
+        ((QOA_SLICE_LEN - slice_len) * 3)
       write_u64_be(out, p, best_slice)
       p = p + 8
     }

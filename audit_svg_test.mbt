@@ -86,3 +86,44 @@ test "audit_roundtrip fails certification when min_snr_db threshold exceeds achi
   assert_eq(cert.certified, false)
   assert_true(cert.issues.length() >= 1)
 }
+
+///|
+test "audit_qoa_against_pcm fail-closed guards: NaN/Inf threshold, channel mismatch, negative SNR, silence" {
+  let sine = @qoa.generate_signal("sine_440", samples_per_channel=200).unwrap()
+  let qoa_mono = @qoa.encode_pcm(sine).unwrap()
+
+  // 1. Non-finite min_snr_db rejected fail-closed
+  assert_true(
+    @qoa.audit_qoa_against_pcm(sine, qoa_mono, min_snr_db=0.0 / 0.0)
+    is Err(InvalidParameter(_)),
+  )
+  assert_true(
+    @qoa.audit_qoa_against_pcm(sine, qoa_mono, min_snr_db=1.0 / 0.0)
+    is Err(InvalidParameter(_)),
+  )
+
+  // 2. Same total sample elements (200) but different channel count (2ch x 100 vs 1ch x 200) rejected fail-closed
+  let stereo_same_len = @qoa.PcmAudio::new(2, 44100, sine.samples).unwrap()
+  assert_true(
+    @qoa.audit_qoa_against_pcm(stereo_same_len, qoa_mono)
+    is Err(FrameHeaderMismatch(_, _)),
+  )
+
+  // 3. Inverted candidate QOA produces negative SNR (~ -6 dB) -> fails even at default min_snr_db = 0.0!
+  let inverted = @qoa.PcmAudio::new(
+    1,
+    44100,
+    Array::makei(200, fn(i) { -sine.samples[i] }),
+  ).unwrap()
+  let qoa_inv = @qoa.encode_pcm(inverted).unwrap()
+  let (_, bad_cert) = @qoa.audit_qoa_against_pcm(sine, qoa_inv).unwrap()
+  assert_true(bad_cert.overall_snr_db < 0.0)
+  assert_eq(bad_cert.certified, false)
+  assert_true(bad_cert.issues.length() >= 1)
+
+  // 4. Pure digital silence achieves 0.0 dB SNR (> 85 dB PSNR) and passes default min_snr_db = 0.0
+  let silence = @qoa.PcmAudio::new(1, 44100, Array::make(200, 0)).unwrap()
+  let (_, _, sil_cert) = @qoa.audit_roundtrip(silence).unwrap()
+  assert_eq(sil_cert.certified, true)
+  assert_true(sil_cert.overall_psnr_db > 85.0)
+}

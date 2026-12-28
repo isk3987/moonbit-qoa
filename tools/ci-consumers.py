@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -204,6 +205,81 @@ def main() -> int:
         checks += 1
         rc, _, _ = run_cli(["inspect", str(tdp / "missing.qoa")])
         assert rc == 2
+        checks += 1
+
+        # 23. encode --streaming -> inspect is_streaming:true -> decode matches static PCM bit-for-bit
+        qoa_stream = tdp / "sine_stream.qoa"
+        rc, out, _ = run_cli(
+            ["encode", "--streaming", "--exclusive", str(EX / "sine_440.wav"), str(qoa_stream)]
+        )
+        assert rc == 0 and qoa_stream.is_file()
+        s_enc = json.loads(out)
+        assert s_enc["ok"] is True and s_enc["is_streaming"] is True and s_enc["audit"]["certified"] is True
+        checks += 1
+
+        rc, out, _ = run_cli(["inspect", str(qoa_stream)])
+        assert rc == 0
+        s_insp = json.loads(out)
+        assert s_insp["info"]["is_streaming"] is True and s_insp["info"]["desc"]["samples"] == 2000
+        checks += 1
+
+        rc, out, _ = run_cli(["decode", str(qoa_stream)])
+        assert rc == 0 and json.loads(out)["decoded_pcm_sha256_hex"] == dec["decoded_pcm_sha256_hex"]
+        checks += 1
+
+        # 24. Random-access 'seek' on multi-frame stereo QOA across frame boundary (5120)
+        qoa_mf = tdp / "stereo_2frame.qoa"
+        rc, _, _ = run_cli(
+            ["encode", "--signal", "stereo_chord", "--samplerate", "44100", "--samples", "6000", str(qoa_mf)]
+        )
+        assert rc == 0
+        seek_wav = tdp / "seek_cross.wav"
+        rc, out, _ = run_cli(
+            ["seek", "--start", "5100", "--count", "64", "--exclusive", str(qoa_mf), str(seek_wav)]
+        )
+        assert rc == 0 and seek_wav.is_file()
+        sk = json.loads(out)
+        assert sk["ok"] is True and sk["schema"] == "moonbit.qoa.v1"
+        assert sk["start_sample"] == 5100 and sk["sample_count"] == 64 and sk["channels"] == 2
+        assert sk["wav_bytes"] == 44 + 64 * 2 * 2
+        checks += 1
+
+        # 25. 'seek' via binary stdin '-' on streaming QOA file
+        rc, out, _ = run_cli(["seek", "--start", "500", "--count", "120", "-"], stdin_bytes=qoa_stream.read_bytes())
+        assert rc == 0
+        sk_st = json.loads(out)
+        assert sk_st["ok"] is True and sk_st["is_streaming"] is True and sk_st["sample_count"] == 120
+        checks += 1
+
+        # 26. 'seek' missing args and out-of-range rejected with exit 2
+        rc, _, _ = run_cli(["seek", "--start", "0", str(qoa_sine)])
+        assert rc == 2
+        checks += 1
+        rc, out, _ = run_cli(["seek", "--start", "99999", "--count", "10", str(qoa_sine)])
+        assert rc == 2 and json.loads(out)["ok"] is False
+        checks += 1
+
+        # 27. Real 6-channel (5.1) WAVE_FORMAT_EXTENSIBLE (0xFFFE) WAV accepted end-to-end by CLI encode
+        ch6 = 6
+        sr6 = 48000
+        spc6 = 256
+        pcm6_bytes = struct.pack(
+            f"<{spc6 * ch6}h",
+            *[((i * 173) % 24000) - 12000 for i in range(spc6 * ch6)],
+        )
+        pcm_guid = bytes([1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113])
+        fmt_ext = struct.pack(
+            "<4sIHHIIHHHHI",
+            b"fmt ", 40, 0xFFFE, ch6, sr6, sr6 * ch6 * 2, ch6 * 2, 16, 22, 16, 0x3F,
+        ) + pcm_guid
+        data_ext = struct.pack("<4sI", b"data", len(pcm6_bytes)) + pcm6_bytes
+        riff_ext = struct.pack("<4sI4s", b"RIFF", 4 + len(fmt_ext) + len(data_ext), b"WAVE") + fmt_ext + data_ext
+        ext_wav = tdp / "surround_51_ext.wav"
+        ext_wav.write_bytes(riff_ext)
+        rc, out, _ = run_cli(["encode", str(ext_wav)])
+        assert rc == 0
+        ext_res = json.loads(out)
+        assert ext_res["ok"] is True and ext_res["audit"]["channels"] == 6 and ext_res["audit"]["certified"] is True
         checks += 1
 
     print(f"PASS All {checks} CLI consumer contract & boundary checks passed!")

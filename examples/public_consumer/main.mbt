@@ -51,12 +51,20 @@ fn main {
   let wav_rt = @qoa.decode_wav(wav).unwrap()
   let wav_exact = wav_rt == decoded
 
-  // 5. 8-channel surround encode & inspect
+  // 5. 8-channel surround WAVE_FORMAT_EXTENSIBLE + PCM interop + QOA inspect
   let octa = @qoa.generate_signal(
     "octa_8ch",
     samplerate=48000,
     samples_per_channel=500,
   ).unwrap()
+  let octa_wav_ext = @qoa.encode_wav_extensible(octa).unwrap()
+  let octa_rt = @qoa.decode_wav(octa_wav_ext).unwrap()
+  let pcm_interop_exact = octa_rt == octa &&
+    @qoa.PcmAudio::from_pcm16_le_bytes(8, 48000, octa.to_pcm16_le_bytes()).unwrap() ==
+    octa &&
+    @qoa.PcmAudio::from_planar(48000, octa.to_planar()).unwrap() == octa &&
+    @qoa.PcmAudio::from_normalized_f64(8, 48000, octa.to_normalized_f64()).unwrap() ==
+    octa
   let octa_qoa = @qoa.encode_pcm(octa).unwrap()
   let octa_info = @qoa.inspect_qoa(octa_qoa).unwrap()
 
@@ -79,6 +87,7 @@ fn main {
     "stream_encode_exact": ToJson::to_json(stream_exact),
     "stream_seek_exact": ToJson::to_json(seek_exact),
     "wav_roundtrip_exact": ToJson::to_json(wav_exact),
+    "pcm_interop_exact": ToJson::to_json(pcm_interop_exact),
     "overall_snr_db": ToJson::to_json(cert.overall_snr_db),
     "compression_ratio": ToJson::to_json(cert.compression_ratio),
     "octa_channels": ToJson::to_json(octa_info.desc.channels),

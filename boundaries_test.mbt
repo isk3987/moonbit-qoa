@@ -361,3 +361,86 @@ test "streaming seek_frame bounds, rewind idempotency, and audit metadata mismat
     is Err(SampleBufferLengthMismatch(100, 6000)),
   )
 }
+
+///|
+test "fail-closed WAVE_FORMAT_EXTENSIBLE, byte_rate, duplicate chunks, and PCM interop guards" {
+  let audio = @qoa.PcmAudio::new(6, 48000, Array::make(6 * 10, 100)).unwrap()
+  let wav_ext = @qoa.encode_wav_extensible(audio).unwrap()
+
+  // 1. WAVE_FORMAT_EXTENSIBLE with IEEE_FLOAT SubFormat GUID (0x03 instead of 0x01 at byte 44) -> rejected
+  assert_true(
+    @qoa.decode_wav(patch_byte(wav_ext, 44, b'\x03'))
+    is Err(InvalidWavFormat(44, _)),
+  )
+  // 2. Invalid wValidBitsPerSample = 12 at byte 38 -> rejected
+  assert_true(
+    @qoa.decode_wav(patch_byte(wav_ext, 38, b'\x0C'))
+    is Err(InvalidWavFormat(38, _)),
+  )
+  // 3. Invalid cbSize = 10 (< 22) at byte 36 -> rejected
+  assert_true(
+    @qoa.decode_wav(patch_byte(wav_ext, 36, b'\x0A'))
+    is Err(InvalidWavFormat(36, _)),
+  )
+  // 4. Corrupt byte_rate at byte 28 -> rejected
+  assert_true(
+    @qoa.decode_wav(patch_byte(wav_ext, 28, b'\x01'))
+    is Err(InvalidWavFormat(28, _)),
+  )
+  // 5. Invalid RIFF size < 4 -> rejected
+  let tiny_riff = b"RIFF\x02\x00\x00\x00WAVE"
+  assert_true(@qoa.decode_wav(tiny_riff) is Err(InvalidWavFormat(4, _)))
+
+  // 6. Duplicate fmt chunk rejected fail-closed
+  let mono = @qoa.PcmAudio::new(1, 44100, [10, 20]).unwrap()
+  let base_wav = @qoa.encode_wav(mono).unwrap()
+  let fmt_chunk = Bytes::makei(24, fn(i) { base_wav[12 + i] })
+  let data_chunk = Bytes::makei(base_wav.length() - 36, fn(i) {
+    base_wav[36 + i]
+  })
+  let dup_fmt_body = @qoa.concat_bytes([
+    b"WAVE", fmt_chunk, fmt_chunk, data_chunk,
+  ])
+  let dup_len = dup_fmt_body.length()
+  let dup_hdr = Bytes::makei(8, fn(i) {
+    match i {
+      0 => b'R'
+      1 => b'I'
+      2 => b'F'
+      3 => b'F'
+      4 => (dup_len & 0xFF).to_byte()
+      5 => ((dup_len >> 8) & 0xFF).to_byte()
+      6 => ((dup_len >> 16) & 0xFF).to_byte()
+      _ => ((dup_len >> 24) & 0xFF).to_byte()
+    }
+  })
+  assert_true(
+    @qoa.decode_wav(@qoa.concat_bytes([dup_hdr, dup_fmt_body]))
+    is Err(InvalidWavFormat(_, _)),
+  )
+
+  // 7. Non-finite f64 (NaN / Inf) and misaligned PCM interop rejected fail-closed
+  assert_true(
+    @qoa.PcmAudio::from_normalized_f64(1, 44100, [0.0 / 0.0])
+    is Err(InvalidParameter(_)),
+  )
+  assert_true(
+    @qoa.PcmAudio::from_normalized_f64(1, 44100, [1.0 / 0.0])
+    is Err(InvalidParameter(_)),
+  )
+  assert_true(
+    @qoa.PcmAudio::from_planar(44100, [[1, 2], [3]])
+    is Err(SampleBufferLengthMismatch(2, 1)),
+  )
+  assert_true(
+    @qoa.PcmAudio::from_pcm16_le_bytes(2, 44100, b"\x00\x00\x00")
+    is Err(SampleBufferLengthMismatch(4, 3)),
+  )
+
+  // 8. Int32 overflow safety in decode_range and invalid channel guard in qoa_encoded_size
+  let qoa_mono = @qoa.encode_pcm(mono).unwrap()
+  let sdec = @qoa.QoaStreamDecoder::new(qoa_mono).unwrap()
+  assert_true(sdec.decode_range(1, 2147483647) is Err(InvalidSeekTarget(_, 2)))
+  assert_eq(@qoa.qoa_encoded_size(0, 100), 0)
+  assert_eq(@qoa.qoa_encoded_size(9, 100), 0)
+}

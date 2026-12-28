@@ -73,6 +73,7 @@ def main() -> int:
             assert payload["stream_encode_exact"] is True
             assert payload["stream_seek_exact"] is True
             assert payload["wav_roundtrip_exact"] is True
+            assert payload["pcm_interop_exact"] is True
             assert payload["octa_channels"] == 8
             assert payload["overall_snr_db"] > 50.0
             assert payload["svg_bytes"] > 1000

@@ -46,8 +46,41 @@ fn match_fourcc(
 }
 
 ///|
+/// Standard Microsoft `KSDATAFORMAT_SUBTYPE_PCM` 16-byte GUID used by `WAVE_FORMAT_EXTENSIBLE`
+/// (`00000001-0000-0010-8000-00aa00389b71` in mixed-endian RFC 4122 / WAVE binary layout).
+let wav_subformat_pcm_guid : FixedArray[Byte] = [
+  b'\x01', b'\x00', b'\x00', b'\x00', b'\x00', b'\x00', b'\x10', b'\x00', b'\x80',
+  b'\x00', b'\x00', b'\xAA', b'\x00', b'\x38', b'\x9B', b'\x71',
+]
+
+///|
+fn default_wav_channel_mask(channels : Int32) -> UInt32 {
+  match channels {
+    1 => 0x00000004U // FC
+    2 => 0x00000003U // FL | FR
+    3 => 0x00000007U // FL | FR | FC
+    4 => 0x00000033U // FL | FR | BL | BR (quad)
+    5 => 0x00000037U // FL | FR | FC | BL | BR
+    6 => 0x0000003FU // 5.1 surround
+    7 => 0x0000013FU // 6.1 surround
+    8 => 0x0000063FU // 7.1 surround
+    _ => 0U
+  }
+}
+
+///|
+fn match_pcm_subformat_guid(bytes : Bytes, offset : Int32) -> Bool {
+  for i in 0..<16 {
+    if bytes[offset + i] != wav_subformat_pcm_guid[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// Encode a validated 16-bit signed interleaved `PcmAudio` buffer into a canonical
-/// 44-byte-header RIFF/WAVE PCM 16-bit little-endian byte stream.
+/// 44-byte-header RIFF/WAVE PCM 16-bit little-endian byte stream (`wFormatTag = 1`).
 pub fn encode_wav(audio : PcmAudio) -> Result[Bytes, QoaError] {
   match audio.validate() {
     Err(e) => return Err(e)
@@ -56,7 +89,7 @@ pub fn encode_wav(audio : PcmAudio) -> Result[Bytes, QoaError] {
   let data_bytes = audio.samples.length() * 2
   let total_bytes = 44 + data_bytes
   let riff_chunk_size = (36 + data_bytes).reinterpret_as_uint()
-  let byte_rate = (audio.samplerate * audio.channels * 2).reinterpret_as_uint()
+  let byte_rate = (audio.samplerate.to_int64() * audio.channels.to_int64() * 2L).to_uint()
   let block_align = audio.channels * 2
 
   let buf : FixedArray[Byte] = FixedArray::make(total_bytes, b'\x00')
@@ -101,9 +134,83 @@ pub fn encode_wav(audio : PcmAudio) -> Result[Bytes, QoaError] {
 }
 
 ///|
-/// Decode a RIFF/WAVE 16-bit signed little-endian PCM byte stream into `PcmAudio`.
+/// Encode a validated 16-bit signed interleaved `PcmAudio` buffer using Microsoft's
+/// `WAVE_FORMAT_EXTENSIBLE` (`wFormatTag = 0xFFFE`, 40-byte `fmt ` chunk with
+/// `KSDATAFORMAT_SUBTYPE_PCM`), the standard container format for multi-channel
+/// (3ch–8ch surround, e.g. 5.1 / 7.1) WAV interchange with FFmpeg, SoX, and DAWs.
+pub fn encode_wav_extensible(
+  audio : PcmAudio,
+  channel_mask~ : UInt32? = None,
+) -> Result[Bytes, QoaError] {
+  match audio.validate() {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  let data_bytes = audio.samples.length() * 2
+  let total_bytes = 68 + data_bytes
+  let riff_chunk_size = (60 + data_bytes).reinterpret_as_uint()
+  let byte_rate = (audio.samplerate.to_int64() * audio.channels.to_int64() * 2L).to_uint()
+  let block_align = audio.channels * 2
+  let mask = match channel_mask {
+    Some(m) => m
+    None => default_wav_channel_mask(audio.channels)
+  }
+
+  let buf : FixedArray[Byte] = FixedArray::make(total_bytes, b'\x00')
+  // "RIFF"
+  buf[0] = b'R'
+  buf[1] = b'I'
+  buf[2] = b'F'
+  buf[3] = b'F'
+  write_u32_le(buf, 4, riff_chunk_size)
+  // "WAVE"
+  buf[8] = b'W'
+  buf[9] = b'A'
+  buf[10] = b'V'
+  buf[11] = b'E'
+  // "fmt " (40 bytes)
+  buf[12] = b'f'
+  buf[13] = b'm'
+  buf[14] = b't'
+  buf[15] = b' '
+  write_u32_le(buf, 16, 40U)
+  write_u16_le(buf, 20, 0xFFFE) // WAVE_FORMAT_EXTENSIBLE
+  write_u16_le(buf, 22, audio.channels)
+  write_u32_le(buf, 24, audio.samplerate.reinterpret_as_uint())
+  write_u32_le(buf, 28, byte_rate)
+  write_u16_le(buf, 32, block_align)
+  write_u16_le(buf, 34, 16) // wBitsPerSample
+  write_u16_le(buf, 36, 22) // cbSize
+  write_u16_le(buf, 38, 16) // wValidBitsPerSample
+  write_u32_le(buf, 40, mask) // dwChannelMask
+  for i in 0..<16 {
+    buf[44 + i] = wav_subformat_pcm_guid[i]
+  }
+  // "data"
+  buf[60] = b'd'
+  buf[61] = b'a'
+  buf[62] = b't'
+  buf[63] = b'a'
+  write_u32_le(buf, 64, data_bytes.reinterpret_as_uint())
+
+  let mut p = 68
+  for s in audio.samples {
+    let u = s & 0xFFFF
+    buf[p] = (u & 0xFF).to_byte()
+    buf[p + 1] = ((u >> 8) & 0xFF).to_byte()
+    p = p + 2
+  }
+  Ok(Bytes::makei(total_bytes, fn(i) { buf[i] }))
+}
+
+///|
+/// Decode a RIFF/WAVE 16-bit signed little-endian linear PCM byte stream into `PcmAudio`.
+/// Supports both classic `WAVE_FORMAT_PCM` (`wFormatTag = 1`) and multi-channel
+/// `WAVE_FORMAT_EXTENSIBLE` (`wFormatTag = 0xFFFE` with `KSDATAFORMAT_SUBTYPE_PCM`
+/// and 16 valid bits per sample, as written by FFmpeg/Windows/DAWs for 5.1/7.1 surround).
 /// Automatically skips non-`fmt ` / non-`data` metadata chunks (`LIST`, `INFO`, `JUNK`,
-/// `bext`, `fact`, `cue `, etc.) while respecting RIFF even-byte word alignment.
+/// `bext`, `fact`, `cue `, etc.) while enforcing RIFF even-byte word alignment and
+/// fail-closed rejection of non-PCM, non-16-bit, corrupt `byte_rate`, or duplicate chunks.
 pub fn decode_wav(data : Bytes) -> Result[PcmAudio, QoaError] {
   if data.length() < 12 {
     return Err(
@@ -122,6 +229,16 @@ pub fn decode_wav(data : Bytes) -> Result[PcmAudio, QoaError] {
     return Err(InvalidWavFormat(8, "missing WAVE format identifier"))
   }
   let riff_size_u = read_u32_le(data, 4)
+  if riff_size_u < 4U {
+    return Err(
+      InvalidWavFormat(
+        4,
+        "invalid RIFF container size " +
+        riff_size_u.to_string() +
+        " (must be >= 4)",
+      ),
+    )
+  }
   let riff_end_i64 = 8L + riff_size_u.to_int64()
   if riff_end_i64 > data.length().to_int64() {
     return Err(
@@ -158,6 +275,9 @@ pub fn decode_wav(data : Bytes) -> Result[PcmAudio, QoaError] {
     let chunk_size = chunk_size_u.reinterpret_as_int()
 
     if match_fourcc(data, offset, b'f', b'm', b't', b' ') {
+      if found_fmt {
+        return Err(InvalidWavFormat(offset, "duplicate 'fmt ' chunk in WAV"))
+      }
       if chunk_size < 16 {
         return Err(
           InvalidWavFormat(
@@ -169,18 +289,19 @@ pub fn decode_wav(data : Bytes) -> Result[PcmAudio, QoaError] {
         )
       }
       let audio_format = read_u16_le(data, payload_start)
-      if audio_format != 1 {
+      if audio_format != 1 && audio_format != 0xFFFE {
         return Err(
           InvalidWavFormat(
             payload_start,
             "unsupported WAV audio format tag " +
             audio_format.to_string() +
-            " (only linear PCM format 1 is supported)",
+            " (only PCM tag 1 or WAVE_FORMAT_EXTENSIBLE 0xFFFE PCM is supported)",
           ),
         )
       }
       channels = read_u16_le(data, payload_start + 2)
       let sr_u = read_u32_le(data, payload_start + 4)
+      let byte_rate_u = read_u32_le(data, payload_start + 8)
       block_align = read_u16_le(data, payload_start + 12)
       bits_per_sample = read_u16_le(data, payload_start + 14)
 
@@ -215,13 +336,80 @@ pub fn decode_wav(data : Bytes) -> Result[PcmAudio, QoaError] {
           ),
         )
       }
+      let expected_byte_rate = (samplerate.to_int64() * block_align.to_int64()).to_uint()
+      if byte_rate_u != expected_byte_rate {
+        return Err(
+          InvalidWavFormat(
+            payload_start + 8,
+            "invalid WAV byte_rate " +
+            byte_rate_u.to_string() +
+            " (expected " +
+            expected_byte_rate.to_string() +
+            ")",
+          ),
+        )
+      }
+
+      if audio_format == 0xFFFE {
+        if chunk_size < 40 {
+          return Err(
+            InvalidWavFormat(
+              offset,
+              "WAVE_FORMAT_EXTENSIBLE fmt chunk too small (" +
+              chunk_size.to_string() +
+              " bytes, need >= 40)",
+            ),
+          )
+        }
+        let cb_size = read_u16_le(data, payload_start + 16)
+        if cb_size < 22 || 18 + cb_size > chunk_size {
+          return Err(
+            InvalidWavFormat(
+              payload_start + 16,
+              "invalid WAVE_FORMAT_EXTENSIBLE cbSize " + cb_size.to_string(),
+            ),
+          )
+        }
+        let valid_bits = read_u16_le(data, payload_start + 18)
+        if valid_bits != 0 && valid_bits != 16 {
+          return Err(
+            InvalidWavFormat(
+              payload_start + 18,
+              "unsupported WAVE_FORMAT_EXTENSIBLE wValidBitsPerSample " +
+              valid_bits.to_string() +
+              " (only 16-bit PCM is supported)",
+            ),
+          )
+        }
+        if !match_pcm_subformat_guid(data, payload_start + 24) {
+          return Err(
+            InvalidWavFormat(
+              payload_start + 24,
+              "unsupported WAVE_FORMAT_EXTENSIBLE SubFormat GUID (only KSDATAFORMAT_SUBTYPE_PCM is supported)",
+            ),
+          )
+        }
+      } else if chunk_size >= 18 {
+        let cb_size = read_u16_le(data, payload_start + 16)
+        if cb_size != 0 {
+          return Err(
+            InvalidWavFormat(
+              payload_start + 16,
+              "unsupported non-zero cbSize " +
+              cb_size.to_string() +
+              " in PCM fmt chunk",
+            ),
+          )
+        }
+      }
       found_fmt = true
     } else if match_fourcc(data, offset, b'd', b'a', b't', b'a') {
-      if !found_data {
-        found_data = true
-        data_offset = payload_start
-        data_size = chunk_size
+      if found_data {
+        return Err(InvalidWavFormat(offset, "duplicate 'data' chunk in WAV"))
       }
+      found_data = true
+      data_offset = payload_start
+      data_size = chunk_size
     }
 
     // Advance past payload plus RIFF even-byte padding if chunk_size is odd

@@ -161,3 +161,103 @@ test "WAV encode/decode lossless roundtrip and skipping non-audio metadata chunk
   let parsed = @qoa.decode_wav(complex_wav).unwrap()
   assert_eq(parsed, audio)
 }
+
+///|
+test "WAVE_FORMAT_EXTENSIBLE (0xFFFE) 16-bit PCM roundtrip across 1ch, 2ch, 6ch (5.1), and 8ch (7.1)" {
+  for ch in [1, 2, 6, 8] {
+    let spc = 128
+    let samples = Array::makei(spc * ch, fn(i) {
+      let t = i / ch
+      let c = i % ch
+      if t == 0 && c == 0 {
+        -32768
+      } else if t == 1 && c == 0 {
+        32767
+      } else {
+        t * (211 + c * 43) % 30000 - 15000
+      }
+    })
+    let audio = @qoa.PcmAudio::new(ch, 48000, samples).unwrap()
+    let wav_ext = @qoa.encode_wav_extensible(audio).unwrap()
+    assert_eq(wav_ext.length(), 68 + samples.length() * 2)
+    // Verify wFormatTag == 0xFFFE at byte 20..21
+    assert_eq(wav_ext[20], b'\xFE')
+    assert_eq(wav_ext[21], b'\xFF')
+    assert_eq(@qoa.decode_wav(wav_ext).unwrap(), audio)
+
+    // Also accept wValidBitsPerSample == 0 (spec alias for wBitsPerSample)
+    let valid_zero = Bytes::makei(wav_ext.length(), fn(i) {
+      if i == 38 || i == 39 {
+        b'\x00'
+      } else {
+        wav_ext[i]
+      }
+    })
+    assert_eq(@qoa.decode_wav(valid_zero).unwrap(), audio)
+  }
+}
+
+///|
+test "PcmAudio ecosystem interop: raw PCM16 LE bytes, planar channels, and normalized f64 roundtrips" {
+  let samples = [
+    -32768, 32767, -16384, 16384, -1, 0, 1, 12345, -12345, 500, -500, 0,
+  ]
+  let audio = @qoa.PcmAudio::new(3, 44100, samples).unwrap()
+
+  // 1. Raw 16-bit signed LE PCM bytes roundtrip
+  let raw = audio.to_pcm16_le_bytes()
+  assert_eq(raw.length(), samples.length() * 2)
+  assert_eq(@qoa.PcmAudio::from_pcm16_le_bytes(3, 44100, raw).unwrap(), audio)
+
+  // 2. Planar per-channel roundtrip
+  let planar = audio.to_planar()
+  assert_eq(planar.length(), 3)
+  assert_eq(planar[0], [-32768, 16384, 1, 500])
+  assert_eq(planar[1], [32767, -1, 12345, -500])
+  assert_eq(planar[2], [-16384, 0, -12345, 0])
+  assert_eq(@qoa.PcmAudio::from_planar(44100, planar).unwrap(), audio)
+
+  // 3. Normalized [-1.0, 1.0] f64 roundtrip (Web Audio API / DSP convention)
+  let norm = audio.to_normalized_f64()
+  assert_eq(norm[0], -1.0)
+  assert_eq(norm[1], 1.0)
+  assert_eq(norm[5], 0.0)
+  let rt_f64 = @qoa.PcmAudio::from_normalized_f64(3, 44100, norm).unwrap()
+  assert_eq(rt_f64, audio)
+
+  // Clamping out-of-range finite floats [-1.5, +1.5]
+  let clamped = @qoa.PcmAudio::from_normalized_f64(1, 44100, [-1.5, 1.5]).unwrap()
+  assert_eq(clamped.samples, [-32768, 32767])
+}
+
+///|
+test "QoaStreamEncoder encoded_squared_error matches single-shot encode_pcm_with_error exactly" {
+  let pcm = @qoa.generate_signal(
+    "stereo_chord",
+    samplerate=44100,
+    samples_per_channel=6000,
+  ).unwrap()
+  let (expected_qoa, expected_err) = @qoa.encode_pcm_with_error(pcm).unwrap()
+
+  let enc = @qoa.QoaStreamEncoder::new(2, 44100).unwrap()
+  let frames : Array[Bytes] = []
+  let mut cursor = 0
+  while cursor < 6000 {
+    let take = @qoa.qoa_clamp(839, 0, 6000 - cursor)
+    let chunk = Array::makei(take * 2, fn(k) { pcm.samples[cursor * 2 + k] })
+    for b in enc.push_samples(chunk).unwrap() {
+      frames.push(b)
+    }
+    cursor = cursor + take
+  }
+  match enc.flush().unwrap() {
+    Some(tail) => frames.push(tail)
+    None => fail("expected tail frame")
+  }
+  assert_eq(enc.encoded_squared_error(), expected_err)
+  let parts : Array[Bytes] = [enc.finalize_header()]
+  for f in frames {
+    parts.push(f)
+  }
+  assert_eq(@qoa.concat_bytes(parts), expected_qoa)
+}

@@ -572,6 +572,84 @@ def main() -> int:
                     f"SNR={enc_meta['audit']['overall_snr_db']:5.2f} dB | "
                     f"sha256={enc_meta['audit']['qoa_sha256_hex'][:16]} | 0-byte diff (MoonBit == Python{c_note})"
                 )
+
+            # 6. Verify 6-channel (5.1) & 8-channel (7.1) WAVE_FORMAT_EXTENSIBLE (0xFFFE) WAVs vs Python + C99
+            pcm_guid = bytes([1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113])
+            for label, ch, sr, spc, mask, seed in (
+                ("surround_51_ext.wav", 6, 48000, 520, 0x3F, 0x51515151),
+                ("surround_71_ext.wav", 8, 96000, 317, 0x63F, 0x71717171),
+            ):
+                pcm = deterministic_int_pcm_py(ch, spc, seed)
+                raw_pcm = struct.pack(f"<{len(pcm)}h", *pcm)
+                fmt_ext = struct.pack(
+                    "<4sIHHIIHHHHI",
+                    b"fmt ", 40, 0xFFFE, ch, sr, sr * ch * 2, ch * 2, 16, 22, 16, mask,
+                ) + pcm_guid
+                data_ext = struct.pack("<4sI", b"data", len(raw_pcm)) + raw_pcm
+                wav_bytes = struct.pack("<4sI4s", b"RIFF", 4 + len(fmt_ext) + len(data_ext), b"WAVE") + fmt_ext + data_ext
+                wav_p = tdp / label
+                qoa_p = tdp / (label + ".qoa")
+                wav_p.write_bytes(wav_bytes)
+                subprocess.run(
+                    ["node", str(cli), "encode", str(wav_p), str(qoa_p)],
+                    cwd=str(ROOT),
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                mbt_qoa = qoa_p.read_bytes()
+                py_qoa, _ = qoa_encode_py(pcm, ch, sr)
+                assert mbt_qoa == py_qoa, f"WAVE_FORMAT_EXTENSIBLE {label}: MoonBit vs Python mismatch!"
+                if c99_exe is not None and c99_dir is not None:
+                    in_raw = c99_dir / f"{label}.pcm"
+                    out_qoa = c99_dir / f"{label}.qoa"
+                    in_raw.write_bytes(raw_pcm)
+                    subprocess.run([str(c99_exe), str(ch), str(sr), str(in_raw), str(out_qoa)], check=True)
+                    assert out_qoa.read_bytes() == mbt_qoa, f"WAVE_FORMAT_EXTENSIBLE {label}: C99 mismatch!"
+                print(
+                    f"  PASS Extensible WAV {label:20s} | {ch}ch | qoa={len(mbt_qoa):5d}B | "
+                    f"0-byte diff (MoonBit == Python{c_note})"
+                )
+
+            # 7. Verify multi-frame CLI --streaming encode & cross-frame 'seek' vs Python 3 oracle
+            mf_pcm = deterministic_int_pcm_py(2, 6000, 0x2468ACE1)
+            mf_wav = tdp / "mf_stereo.wav"
+            with wave.open(str(mf_wav), "wb") as wf:
+                wf.setnchannels(2)
+                wf.setsampwidth(2)
+                wf.setframerate(44100)
+                wf.writeframes(struct.pack(f"<{len(mf_pcm)}h", *mf_pcm))
+            mf_qoa_stream = tdp / "mf_stereo_stream.qoa"
+            subprocess.run(
+                ["node", str(cli), "encode", "--streaming", str(mf_wav), str(mf_qoa_stream)],
+                cwd=str(ROOT),
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            mf_seek_wav = tdp / "mf_seek_5100_64.wav"
+            subprocess.run(
+                ["node", str(cli), "seek", "--start", "5100", "--count", "64", str(mf_qoa_stream), str(mf_seek_wav)],
+                cwd=str(ROOT),
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            py_mf_qoa, _ = qoa_encode_py(mf_pcm, 2, 44100)
+            # Streaming QOA differs from static QOA ONLY in bytes 4..8 (samples == 0 vs 6000)
+            stream_bytes = mf_qoa_stream.read_bytes()
+            assert stream_bytes[:4] == b"qoaf" and stream_bytes[4:8] == b"\x00\x00\x00\x00"
+            assert stream_bytes[8:] == py_mf_qoa[8:], "Streaming QOA frame payload differed from Python oracle!"
+            _, _, py_mf_dec = qoa_decode_py(py_mf_qoa)
+            with wave.open(str(mf_seek_wav), "rb") as wf:
+                seek_raw = wf.readframes(wf.getnframes())
+            seek_pcm = list(struct.unpack(f"<{len(seek_raw) // 2}h", seek_raw))
+            expected_slice = py_mf_dec[5100 * 2 : (5100 + 64) * 2]
+            assert seek_pcm == expected_slice, "Cross-frame CLI seek PCM differed from Python oracle slice!"
+            print(
+                "  PASS Streaming & Cross-Frame Seek Oracle (6000 stereo samples, seek 5100+64): "
+                "0-byte payload diff & 0-sample seek diff"
+            )
     finally:
         if c99_dir is not None and c99_dir.exists():
             shutil.rmtree(c99_dir, ignore_errors=True)

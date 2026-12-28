@@ -159,10 +159,18 @@ fn decode_frame_into(
   while sample_index < samples {
     let slice_end_sample = qoa_clamp(sample_index + QOA_SLICE_LEN, 0, samples)
     for c in 0..<channels {
-      let mut slice = read_u64_be(data, p)
+      let mut s_hi : UInt32 = (data[p].to_int().reinterpret_as_uint() << 24) |
+        (data[p + 1].to_int().reinterpret_as_uint() << 16) |
+        (data[p + 2].to_int().reinterpret_as_uint() << 8) |
+        data[p + 3].to_int().reinterpret_as_uint()
+      let mut s_lo : UInt32 = (data[p + 4].to_int().reinterpret_as_uint() << 24) |
+        (data[p + 5].to_int().reinterpret_as_uint() << 16) |
+        (data[p + 6].to_int().reinterpret_as_uint() << 8) |
+        data[p + 7].to_int().reinterpret_as_uint()
       p = p + 8
-      let scalefactor = ((slice >> 60) & 0xFUL).to_int()
-      slice = slice << 4
+      let scalefactor = ((s_hi >> 28) & 0xFU).reinterpret_as_int()
+      s_hi = (s_hi << 4) | (s_lo >> 28)
+      s_lo = s_lo << 4
       let deq_row = qoa_dequant_tab[scalefactor]
 
       let lms = lms_states[c]
@@ -180,11 +188,19 @@ fn decode_frame_into(
       let mut si = slice_start
       while si < slice_end {
         let predicted = (w0 * h0 + w1 * h1 + w2 * h2 + w3 * h3) >> 13
-        let quantized = ((slice >> 61) & 0x7UL).to_int()
+        let quantized = ((s_hi >> 29) & 0x7U).reinterpret_as_int()
         let dequantized = deq_row[quantized]
-        let reconstructed = qoa_clamp_s16(predicted + dequantized)
+        let sum = predicted + dequantized
+        let reconstructed = if sum < -32768 {
+          -32768
+        } else if sum > 32767 {
+          32767
+        } else {
+          sum
+        }
         dst[si] = reconstructed
-        slice = slice << 3
+        s_hi = (s_hi << 3) | (s_lo >> 29)
+        s_lo = s_lo << 3
 
         let delta = dequantized >> 4
         w0 = w0 + (if h0 < 0 { -delta } else { delta })
@@ -211,6 +227,111 @@ fn decode_frame_into(
   }
 
   Ok((info, next_offset))
+}
+
+///|
+/// Decode only the first `max_samples` (`1..=frame.samples`) samples per channel of a
+/// validated QOA frame at `offset` directly into `dst` (for samples in `[skip_samples, max_samples)`),
+/// stopping immediately once the requested slice window completes (causal QOA prefix decoding).
+fn decode_frame_window_into(
+  data : Bytes,
+  offset : Int32,
+  frame_samples : Int32,
+  channels : Int32,
+  skip_samples : Int32,
+  take_samples : Int32,
+  dst : Array[Int32],
+  dst_sample_offset : Int32,
+) -> Unit {
+  let limit_samples = skip_samples + take_samples
+  let mut p = offset + 8
+  let lms_states : Array[QoaLms] = Array(capacity=channels)
+  for _ in 0..<channels {
+    let h_word = read_u64_be(data, p)
+    let w_word = read_u64_be(data, p + 8)
+    p = p + 16
+    lms_states.push(QoaLms::unpack_u64(h_word, w_word))
+  }
+
+  let mut sample_index = 0
+  while sample_index < limit_samples && sample_index < frame_samples {
+    let slice_end_sample = if sample_index + QOA_SLICE_LEN < frame_samples {
+      sample_index + QOA_SLICE_LEN
+    } else {
+      frame_samples
+    }
+    let slice_limit = if slice_end_sample < limit_samples {
+      slice_end_sample
+    } else {
+      limit_samples
+    }
+    for c in 0..<channels {
+      let mut s_hi : UInt32 = (data[p].to_int().reinterpret_as_uint() << 24) |
+        (data[p + 1].to_int().reinterpret_as_uint() << 16) |
+        (data[p + 2].to_int().reinterpret_as_uint() << 8) |
+        data[p + 3].to_int().reinterpret_as_uint()
+      let mut s_lo : UInt32 = (data[p + 4].to_int().reinterpret_as_uint() << 24) |
+        (data[p + 5].to_int().reinterpret_as_uint() << 16) |
+        (data[p + 6].to_int().reinterpret_as_uint() << 8) |
+        data[p + 7].to_int().reinterpret_as_uint()
+      p = p + 8
+      let scalefactor = ((s_hi >> 28) & 0xFU).reinterpret_as_int()
+      s_hi = (s_hi << 4) | (s_lo >> 28)
+      s_lo = s_lo << 4
+      let deq_row = qoa_dequant_tab[scalefactor]
+
+      let lms = lms_states[c]
+      let mut h0 = lms.h0
+      let mut h1 = lms.h1
+      let mut h2 = lms.h2
+      let mut h3 = lms.h3
+      let mut w0 = lms.w0
+      let mut w1 = lms.w1
+      let mut w2 = lms.w2
+      let mut w3 = lms.w3
+
+      let mut s = sample_index
+      while s < slice_limit {
+        let predicted = (w0 * h0 + w1 * h1 + w2 * h2 + w3 * h3) >> 13
+        let quantized = ((s_hi >> 29) & 0x7U).reinterpret_as_int()
+        let dequantized = deq_row[quantized]
+        let sum = predicted + dequantized
+        let reconstructed = if sum < -32768 {
+          -32768
+        } else if sum > 32767 {
+          32767
+        } else {
+          sum
+        }
+        if s >= skip_samples {
+          dst[(dst_sample_offset + (s - skip_samples)) * channels + c] = reconstructed
+        }
+        s_hi = (s_hi << 3) | (s_lo >> 29)
+        s_lo = s_lo << 3
+
+        let delta = dequantized >> 4
+        w0 = w0 + (if h0 < 0 { -delta } else { delta })
+        w1 = w1 + (if h1 < 0 { -delta } else { delta })
+        w2 = w2 + (if h2 < 0 { -delta } else { delta })
+        w3 = w3 + (if h3 < 0 { -delta } else { delta })
+        h0 = h1
+        h1 = h2
+        h2 = h3
+        h3 = reconstructed
+        s = s + 1
+      }
+
+      lms.h0 = h0
+      lms.h1 = h1
+      lms.h2 = h2
+      lms.h3 = h3
+      lms.w0 = w0
+      lms.w1 = w1
+      lms.w2 = w2
+      lms.w3 = w3
+    }
+    sample_index = sample_index + QOA_SLICE_LEN
+  }
 }
 
 ///|
@@ -309,11 +430,18 @@ pub fn inspect_qoa(data : Bytes) -> Result[QoaFileInfo, QoaError] {
     samplerate: desc.samplerate,
     samples: effective_samples,
   }
-  let duration_sec = effective_samples.to_double() / desc.samplerate.to_double()
+  // Sum exact per-frame duration and channel-samples so variable-format streaming files
+  // report exact duration_sec, bitrate_bps, and bits_per_sample
+  let mut duration_sec = 0.0
+  let mut total_channel_samples = 0.0
+  for f in frames {
+    duration_sec = duration_sec +
+      f.samples.to_double() / f.samplerate.to_double()
+    total_channel_samples = total_channel_samples +
+      f.samples.to_double() * f.channels.to_double()
+  }
   let bits = data.length().to_double() * 8.0
   let bitrate_bps = if duration_sec > 0.0 { bits / duration_sec } else { 0.0 }
-  let total_channel_samples = effective_samples.to_double() *
-    desc.channels.to_double()
   let bits_per_sample = if total_channel_samples > 0.0 {
     bits / total_channel_samples
   } else {
@@ -359,19 +487,92 @@ pub fn decode_qoa(data : Bytes) -> Result[PcmAudio, QoaError] {
   let mut sample_cursor = 0
   for i in 0..<info.frames.length() {
     let f = info.frames[i]
-    match
-      decode_frame_into(
-        data,
-        f.byte_offset,
-        i,
-        Some(channels),
-        Some(samplerate),
-        pcm,
-        sample_cursor,
-      ) {
-      Ok(_) => sample_cursor = sample_cursor + f.samples
-      Err(e) => return Err(e)
+    let mut p = f.byte_offset + 8
+    let lms_states : Array[QoaLms] = Array(capacity=channels)
+    for _ in 0..<channels {
+      let h_word = read_u64_be(data, p)
+      let w_word = read_u64_be(data, p + 8)
+      p = p + 16
+      lms_states.push(QoaLms::unpack_u64(h_word, w_word))
     }
+    let samples = f.samples
+    let base_pcm = sample_cursor * channels
+    let mut sample_index = 0
+    while sample_index < samples {
+      let slice_end_sample = if sample_index + QOA_SLICE_LEN < samples {
+        sample_index + QOA_SLICE_LEN
+      } else {
+        samples
+      }
+      for c in 0..<channels {
+        let mut s_hi : UInt32 = (data[p].to_int().reinterpret_as_uint() << 24) |
+          (data[p + 1].to_int().reinterpret_as_uint() << 16) |
+          (data[p + 2].to_int().reinterpret_as_uint() << 8) |
+          data[p + 3].to_int().reinterpret_as_uint()
+        let mut s_lo : UInt32 = (
+            data[p + 4].to_int().reinterpret_as_uint() << 24
+          ) |
+          (data[p + 5].to_int().reinterpret_as_uint() << 16) |
+          (data[p + 6].to_int().reinterpret_as_uint() << 8) |
+          data[p + 7].to_int().reinterpret_as_uint()
+        p = p + 8
+        let scalefactor = ((s_hi >> 28) & 0xFU).reinterpret_as_int()
+        s_hi = (s_hi << 4) | (s_lo >> 28)
+        s_lo = s_lo << 4
+        let deq_row = qoa_dequant_tab[scalefactor]
+
+        let lms = lms_states[c]
+        let mut h0 = lms.h0
+        let mut h1 = lms.h1
+        let mut h2 = lms.h2
+        let mut h3 = lms.h3
+        let mut w0 = lms.w0
+        let mut w1 = lms.w1
+        let mut w2 = lms.w2
+        let mut w3 = lms.w3
+
+        let mut si = base_pcm + sample_index * channels + c
+        let slice_end = base_pcm + slice_end_sample * channels + c
+        while si < slice_end {
+          let predicted = (w0 * h0 + w1 * h1 + w2 * h2 + w3 * h3) >> 13
+          let quantized = ((s_hi >> 29) & 0x7U).reinterpret_as_int()
+          let dequantized = deq_row[quantized]
+          let sum = predicted + dequantized
+          let reconstructed = if sum < -32768 {
+            -32768
+          } else if sum > 32767 {
+            32767
+          } else {
+            sum
+          }
+          pcm[si] = reconstructed
+          s_hi = (s_hi << 3) | (s_lo >> 29)
+          s_lo = s_lo << 3
+
+          let delta = dequantized >> 4
+          w0 = w0 + (if h0 < 0 { -delta } else { delta })
+          w1 = w1 + (if h1 < 0 { -delta } else { delta })
+          w2 = w2 + (if h2 < 0 { -delta } else { delta })
+          w3 = w3 + (if h3 < 0 { -delta } else { delta })
+          h0 = h1
+          h1 = h2
+          h2 = h3
+          h3 = reconstructed
+          si = si + channels
+        }
+
+        lms.h0 = h0
+        lms.h1 = h1
+        lms.h2 = h2
+        lms.h3 = h3
+        lms.w0 = w0
+        lms.w1 = w1
+        lms.w2 = w2
+        lms.w3 = w3
+      }
+      sample_index = sample_index + QOA_SLICE_LEN
+    }
+    sample_cursor = sample_cursor + samples
   }
   Ok({ channels, samplerate, samples: pcm, })
 }

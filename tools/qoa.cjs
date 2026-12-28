@@ -9,9 +9,10 @@ const HELP_TEXT = `moonbit-qoa CLI (Bit-Exact Pure MoonBit QOA Audio Codec & Aud
 
 Usage:
   node tools/qoa.cjs --help
-  node tools/qoa.cjs encode [--out <file> [--exclusive]] <input.wav | -> [output.qoa]
+  node tools/qoa.cjs encode [--streaming] [--out <file> [--exclusive]] <input.wav | -> [output.qoa]
   node tools/qoa.cjs encode --signal <name> [--samplerate <hz>] [--samples <n>] [--out <file> [--exclusive]] [output.qoa]
   node tools/qoa.cjs decode [--out <file> [--exclusive]] <input.qoa | -> [output.wav]
+  node tools/qoa.cjs seek --start <sample> --count <n> [--out <file> [--exclusive]] <input.qoa | -> [output.wav]
   node tools/qoa.cjs inspect [--out <file> [--exclusive]] <input.qoa | ->
   node tools/qoa.cjs audit [--min-snr <dB>] [--out <file> [--exclusive]] <input.wav | -> [candidate.qoa]
   node tools/qoa.cjs audit --signal <name> [--min-snr <dB>] [--samplerate <hz>] [--samples <n>] [--out <file> [--exclusive]]
@@ -22,12 +23,15 @@ Usage:
 Options:
   --signal <name>      Use built-in synthetic signal (sine_440, sine_sweep, stereo_chord,
                        impulse_step, white_noise, silence_clipping, surround_6ch, octa_8ch)
+  --streaming          Emit QOA streaming file header (samples = 0) when encoding WAV input
+  --start <sample>     Zero-based start sample per channel for random-access 'seek'
+  --count <n>          Number of samples per channel to extract in 'seek'
   --samplerate <hz>    Sample rate for --signal / bench (default: 44100)
   --samples <n>        Samples per channel for --signal / bench (default: 8000)
   --min-snr <dB>       Minimum required SNR (dB) for audit certification gate (default: 0)
   --channel <ch>       Channel index for SVG waveform plot (default: 0)
   --max-samples <n>    Maximum plotted points in SVG waveform (default: 600)
-  --out <file>         Save JSON summary output to <file> (or primary output for encode/decode/svg)
+  --out <file>         Save JSON summary output to <file> (or primary output for encode/decode/seek/svg)
   --exclusive          Publish output file atomically via temp file + hard link; fail if target exists
 
 JSON Schema:
@@ -167,8 +171,11 @@ function parseFloatOpt(name, raw) {
 
 function parseFlags(args) {
   let exclusive = false;
+  let streaming = false;
   let outPath = null;
   let signalName = null;
+  let startSample = null;
+  let sampleCount = null;
   let samplerate = 44100;
   let samples = 8000;
   let minSnr = 0.0;
@@ -180,6 +187,20 @@ function parseFlags(args) {
     const tok = args[i];
     if (tok === "--exclusive") {
       exclusive = true;
+    } else if (tok === "--streaming") {
+      streaming = true;
+    } else if (tok === "--start") {
+      if (i + 1 >= args.length) {
+        console.error("--start requires an integer sample index");
+        process.exit(2);
+      }
+      startSample = parseIntOpt("--start", args[++i]);
+    } else if (tok === "--count") {
+      if (i + 1 >= args.length) {
+        console.error("--count requires an integer sample count");
+        process.exit(2);
+      }
+      sampleCount = parseIntOpt("--count", args[++i]);
     } else if (tok === "--out") {
       if (i + 1 >= args.length) {
         console.error("--out requires a destination path");
@@ -231,8 +252,11 @@ function parseFlags(args) {
   }
   return {
     exclusive,
+    streaming,
     outPath,
     signalName,
+    startSample,
+    sampleCount,
     samplerate,
     samples,
     minSnr,
@@ -272,7 +296,9 @@ function main() {
         process.exit(2);
       }
       const wavBytes = readBinaryInput(opts.positional[0]);
-      resStr = core.encode_wav_json(wavBytes);
+      resStr = opts.streaming
+        ? core.encode_wav_streaming_json(wavBytes)
+        : core.encode_wav_json(wavBytes);
       binDest = opts.outPath || (opts.positional.length >= 2 ? opts.positional[1] : null);
     }
     const parsed = JSON.parse(resStr);
@@ -287,9 +313,53 @@ function main() {
     const summary = {
       ok: true,
       schema: parsed.schema,
+      is_streaming: Boolean(parsed.is_streaming),
       output_path: binDest,
       qoa_bytes: qoaBuf.length,
       audit: parsed.audit,
+    };
+    writeStdoutAndExit(JSON.stringify(summary) + "\n", 0);
+  } else if (cmd === "seek") {
+    if (
+      opts.positional.length < 1 ||
+      opts.startSample === null ||
+      opts.sampleCount === null
+    ) {
+      console.error(
+        "Usage: seek --start <sample> --count <n> [--out <file> [--exclusive]] <input.qoa | -> [output.wav]"
+      );
+      process.exit(2);
+    }
+    const qoaBytes = readBinaryInput(opts.positional[0]);
+    const resStr = core.seek_qoa_range_json(
+      qoaBytes,
+      opts.startSample,
+      opts.sampleCount
+    );
+    const parsed = JSON.parse(resStr);
+    if (!parsed.ok) {
+      writeStdoutAndExit(resStr + "\n", 2);
+      return;
+    }
+    const wavBuf = Buffer.from(parsed.wav_base64, "base64");
+    const binDest =
+      opts.outPath || (opts.positional.length >= 2 ? opts.positional[1] : null);
+    if (binDest) {
+      writeFileOutput(binDest, wavBuf, opts.exclusive);
+    }
+    const summary = {
+      ok: true,
+      schema: parsed.schema,
+      output_path: binDest,
+      start_sample: parsed.start_sample,
+      sample_count: parsed.sample_count,
+      channels: parsed.channels,
+      samplerate: parsed.samplerate,
+      total_samples: parsed.total_samples,
+      is_streaming: parsed.is_streaming,
+      wav_bytes: wavBuf.length,
+      qoa_sha256_hex: parsed.qoa_sha256_hex,
+      window_pcm_sha256_hex: parsed.window_pcm_sha256_hex,
     };
     writeStdoutAndExit(JSON.stringify(summary) + "\n", 0);
   } else if (cmd === "decode") {
