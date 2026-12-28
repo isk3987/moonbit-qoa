@@ -30,7 +30,7 @@
 
 ## Installation & Quick Start
 
-Requires MoonBit `moonc >= 1.0.0-rc1`.
+Requires MoonBit `moonc >= 1.0.0-rc1`. Published live on [mooncakes.io (`isk3987/qoa@0.1.0`)](https://mooncakes.io/docs/isk3987/qoa).
 
 ```bash
 moon add isk3987/qoa@0.1.0
