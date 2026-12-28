@@ -16,11 +16,13 @@
    - Zero-allocation inline 4-tap Sign-Sign LMS predictor (`QoaLms`) with initial weights `[0, 0, -8192, 16384]`, `weights_penalty`, and `qoa_clamp_s16`.
    - Full support for `1..=8` channels, sample rates `1..=16,777,215 Hz`, arbitrary sample lengths (including partial final slices `< 20` and partial final frames `< 5120`), and exact cumulative squared-error reporting (`encode_pcm_with_error`).
    - Strict byte-offset error diagnostics (`QoaError`: `InvalidMagic`, `TruncatedData`, `InvalidChannels`, `InvalidSampleRate`, `InvalidSampleCount`, `InvalidFrameSize`, `FrameHeaderMismatch`, `SampleOutOfRange`, `InvalidSeekTarget`, `InvalidWavFormat`).
-2. **Streaming Encoder & Random-Access Seeking Decoder (`streaming.mbt`)**
-   - `QoaStreamEncoder`: incremental chunked `push_samples` + `flush` (accepting arbitrary chunk sizes) and explicit per-frame `encode_frame`, producing 100% byte-identical output to single-shot `encode_pcm` plus streaming (`samples == 0`) or patched static (`finalize_header`) headers.
-   - `QoaStreamDecoder`: frame-indexed bitstream validator with `decode_next_frame`, out-of-order `decode_frame_by_index`, O(1) `seek_sample` on static QOA files (O(log F) binary search on variable-frame streaming files), and bit-exact arbitrary window extraction (`decode_range`).
-3. **Zero-Dependency RIFF/WAVE 16-bit PCM Codec (`wav.mbt`)**
-   - Canonical 44-byte RIFF/WAVE PCM 16-bit little-endian encoder and strict parser that cleanly skips arbitrary metadata chunks (`LIST`, `INFO`, `JUNK`, `bext`, `fact`, `cue `, etc.) with RIFF even-byte word alignment, supports extended `fmt ` chunks and arbitrary chunk ordering, and rejects non-PCM or non-16-bit files with exact byte-offset diagnostics.
+2. **Streaming Encoder & Causal Early-Stop Random-Access Seeking Decoder (`streaming.mbt`)**
+   - `QoaStreamEncoder`: incremental chunked `push_samples` + `flush` (accepting arbitrary chunk sizes), explicit per-frame `encode_frame`, and exact cumulative `encoded_squared_error()`, producing 100% byte-identical output to single-shot `encode_pcm` plus streaming (`samples == 0`) or patched static (`finalize_header`) headers.
+   - `QoaStreamDecoder`: frame-indexed bitstream validator with `decode_next_frame`, out-of-order `decode_frame_by_index`, O(1) `seek_sample` on static QOA files (O(log F) binary search on variable-frame streaming files), and causal slice early-stopping `decode_range` (stops immediately once the requested slice window finishes rather than decoding trailing slices in the frame).
+3. **Zero-Dependency RIFF/WAVE 16-bit PCM (`WAVE_FORMAT_PCM` + `WAVE_FORMAT_EXTENSIBLE`) & Ecosystem Interop (`wav.mbt`, `types.mbt`)**
+   - Canonical 44-byte `encode_wav` (`wFormatTag = 1`) and 68-byte `encode_wav_extensible` (`wFormatTag = 0xFFFE`, `KSDATAFORMAT_SUBTYPE_PCM` with standard 1ch–7.1 speaker masks).
+   - Strict fail-closed `decode_wav` supporting both `WAVE_FORMAT_PCM` and multi-channel `WAVE_FORMAT_EXTENSIBLE` (FFmpeg/Windows/DAW 5.1 & 7.1 WAVs), cleanly skipping arbitrary metadata chunks (`LIST`, `INFO`, `JUNK`, `bext`, `fact`, `cue `, etc.) with RIFF even-byte alignment, while rejecting non-PCM GUIDs, non-16-bit depths, corrupt `byte_rate`, or duplicate chunks with exact byte-offset diagnostics.
+   - Direct `PcmAudio` ecosystem bridge primitives for Web Audio API, game engines, and MoonBit DSP stacks (`from_pcm16_le_bytes`/`to_pcm16_le_bytes`, `from_planar`/`to_planar`, `from_normalized_f64`/`to_normalized_f64`).
 4. **Synthetic Signal Suite, SHA-256 Quality Audit & SVG Visualizer (`signals.mbt`, `audit.mbt`, `svg.mbt`)**
    - 8 built-in deterministic audio test signals: `sine_440`, `sine_sweep`, `stereo_chord`, `impulse_step`, `white_noise`, `silence_clipping`, `surround_6ch` (5.1), and `octa_8ch` (7.1).
    - Pure MoonBit FIPS 180-4 `sha256_hex` + independent `QoaAuditCertificate` computing compression ratio, bitrate (bps & bits/sample), per-channel and overall MSE / RMSE / MAE / peak error / SNR (dB) / PSNR (dB), structural framing validation, random-access seek parity, and lossless WAV round-trip verification.
@@ -30,15 +32,15 @@
 
 ## Installation & Quick Start
 
-Requires MoonBit `moonc >= 1.0.0-rc1`. Published live on [mooncakes.io (`isk3987/qoa@0.1.0`)](https://mooncakes.io/docs/isk3987/qoa).
+Requires MoonBit `moonc >= 1.0.0-rc1`. Published live on [mooncakes.io (`isk3987/qoa@0.2.0`)](https://mooncakes.io/docs/isk3987/qoa).
 
 ```bash
-moon add isk3987/qoa@0.1.0
+moon add isk3987/qoa@0.2.0
 ```
 
 ### MoonBit Library Usage
 
-See [`README.mbt.md`](README.mbt.md) for 4 executable `mbt check` documentation tests verified automatically by `moon test`. Minimal example:
+See [`README.mbt.md`](README.mbt.md) for 5 executable `mbt check` documentation tests verified automatically by `moon test`. Minimal example:
 
 ```moonbit
 let pcm = @qoa.generate_signal("stereo_chord", samplerate=44100, samples_per_channel=8000).unwrap()
@@ -72,8 +74,10 @@ First build the JS release bundle (`moon build --target js --release`), then inv
 ```bash
 node tools/qoa.cjs --help
 node tools/qoa.cjs encode examples/sine_440.wav out.qoa
+node tools/qoa.cjs encode --streaming examples/sine_440.wav out_stream.qoa
 node tools/qoa.cjs inspect out.qoa
 node tools/qoa.cjs decode out.qoa out_decoded.wav
+node tools/qoa.cjs seek --start 500 --count 120 out.qoa window.wav
 node tools/qoa.cjs audit --min-snr 50 examples/sine_440.wav out.qoa
 node tools/qoa.cjs bench all --samples 2000
 node tools/qoa.cjs svg --channel 0 examples/stereo_chord.wav waveform.svg
@@ -94,7 +98,7 @@ moon fmt --check
 moon info --target wasm-gc
 moon check --target all --deny-warn
 
-# 3. Full test suite (42 tests incl. 4 README.mbt.md doc tests) on all 3 backends
+# 3. Full test suite (48 tests incl. 5 README.mbt.md doc tests) on all 3 backends
 moon test --target js --deny-warn
 moon test --target wasm-gc --deny-warn
 moon test --target native --deny-warn
@@ -108,7 +112,7 @@ moon build --target native --release --deny-warn
 moon package --list
 python3 tools/ci-package.py
 
-# 6. Node.js CLI contracts (27 checks) & standalone public-package consumer on 3 backends
+# 6. Node.js CLI contracts (35 checks) & standalone public-package consumer on 3 backends
 python3 tools/ci-consumers.py
 python3 tools/ci-public-consumer.py
 
@@ -121,10 +125,10 @@ python3 tools/bench_perf.py
 
 ### Verified Highlights (Full Tables in [`VALIDATION.md`](VALIDATION.md))
 
-- **Bit-Exact Conformance**: **0-byte difference** between MoonBit (`js`, `wasm-gc`, `native`), Python 3 oracle, and C99 `gcc` oracle across all 12 boundary/multi-channel cases (`1..5121` samples, `1..8` channels, `1..16,777,215 Hz`) and both WAV fixtures (`examples/sine_440.wav`, `examples/stereo_chord.wav`), plus verified golden vectors against `gcc -O2`-compiled upstream `phoboslab/qoa` (`qoa.h`).
+- **Bit-Exact Conformance**: **0-byte difference** between MoonBit (`js`, `wasm-gc`, `native`), Python 3 oracle, and C99 `gcc` oracle across all 12 boundary/multi-channel cases (`1..5121` samples, `1..8` channels, `1..16,777,215 Hz`), both classic WAV fixtures (`examples/sine_440.wav`, `examples/stereo_chord.wav`), 6ch (5.1) & 8ch (7.1) `WAVE_FORMAT_EXTENSIBLE` WAVs, and streaming (`samples == 0`) + cross-frame `seek` extraction, plus verified golden vectors against `gcc -O2`-compiled upstream `phoboslab/qoa` (`qoa.h`).
 - **3-Backend Parity**: **0-byte bitstream drift** across all 20 `cmd/audit_suite` workloads (max floating-point metric drift `3.553e-15`).
 - **Audio Quality (`6000` samples/ch @ `44.1 kHz`)**: `sine_440` `68.52 dB` SNR (`4.89x`), `sine_sweep` `71.38 dB` SNR (`4.89x`), `stereo_chord` `63.30 dB` SNR (`4.91x`), `surround_6ch` `47.91 dB` SNR (`4.93x`), `octa_8ch` `55.89 dB` SNR (`4.93x`).
-- **Release Throughput (`cmd/audit_suite`, 20 full workloads, `moonc v1.0.0-rc3`, median of 5 runs)**: Native **`29.85 ms`**, Wasm-GC **`52.50 ms`**, JS **`234.23 ms`**.
+- **Release Throughput (`cmd/audit_suite`, 20 full workloads incl. forward cross-frame & backward rewind seek audit, `moonc v1.0.0-rc3`, median of 5 runs)**: Native **`35.15 ms`** (min `29.88 ms`), Wasm-GC **`71.87 ms`** (min `66.88 ms`), JS **`215.37 ms`** (min `185.12 ms`).
 
 ---
 
@@ -138,7 +142,7 @@ moonbit-qoa/
 ├── SOURCES.md                    # Specification, upstream port, and fixture provenance
 ├── VALIDATION.md                 # Full verification matrix, 3-backend parity & performance report
 ├── PROPOSAL.md                   # Formal hackathon project proposal
-├── README.md / README.mbt.md     # Documentation & 4 executable `mbt check` doc tests
+├── README.md / README.mbt.md     # Documentation & 5 executable `mbt check` doc tests
 ├── moon.mod / moon.pkg           # MoonBit 1.0 module & package configuration
 ├── pkg.generated.mbti            # Frozen public API interface snapshot
 ├── types.mbt                     # Constants, QoaDesc, PcmAudio, QoaFrameInfo, QoaError
@@ -150,7 +154,7 @@ moonbit-qoa/
 ├── signals.mbt                   # 8 deterministic synthetic audio test signals
 ├── audit.mbt                     # Pure MoonBit SHA-256 & QoaAuditCertificate
 ├── svg.mbt                       # Pure MoonBit SVG waveform & quantization residual renderer
-├── *_test.mbt / *_wbtest.mbt     # 38 unit, golden-vector, conformance, adversarial boundary & whitebox tests
+├── *_test.mbt / *_wbtest.mbt     # 43 unit, golden-vector, conformance, adversarial boundary & whitebox tests
 ├── cmd/{main,audit_suite,render_svg}/  # 3 runnable multi-backend CLI examples
 ├── js/                           # CommonJS foreign_library exports
 ├── examples/{sine_440.wav,stereo_chord.wav,public_consumer/}
@@ -162,6 +166,6 @@ moonbit-qoa/
 
 ## Scope & Explicit Non-Goals
 
-- Supports uncompressed 16-bit signed linear PCM RIFF/WAVE (`wFormatTag = 1`, `BitsPerSample = 16`, `1..=8` channels). Non-PCM WAV encodings (IEEE 32-bit float, 24-bit PCM, ADPCM, `WAVE_FORMAT_EXTENSIBLE`) are rejected with explicit `InvalidWavFormat` byte-offset errors.
+- Supports uncompressed 16-bit signed linear PCM RIFF/WAVE (`wFormatTag = 1`, `BitsPerSample = 16`, `1..=8` channels) and multi-channel `WAVE_FORMAT_EXTENSIBLE` (`wFormatTag = 0xFFFE` with `KSDATAFORMAT_SUBTYPE_PCM` and 16 valid bits per sample). Non-PCM WAV encodings (IEEE 32-bit float, 24-bit/32-bit PCM, ADPCM, non-PCM extensible GUIDs) are rejected fail-closed with explicit `InvalidWavFormat` byte-offset errors.
 - Supports `1..=8` channels matching `QOA_MAX_CHANNELS` in upstream `phoboslab/qoa`.
 - Does not include OS audio device playback/capture drivers, lossless audio compression (FLAC/ALAC), or perceptual psychoacoustic codecs (Opus/MP3/AAC).

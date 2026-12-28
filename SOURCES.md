@@ -19,8 +19,8 @@
      - Fixed-point 4-tap Sign-Sign LMS predictor (`qoa_lms_predict`, `qoa_lms_update`), initial weights `[0, 0, -8192, 16384]`, rounding-away-from-zero `qoa_div`, `qoa_clamp_s16`, LMS weight-growth penalty (`weights_penalty`), and previous-slice scalefactor search ordering.
      - Big-endian 64-bit slice bit-packing (4-bit `sf_quant` + 20 × 3-bit quantized residuals, left-aligned on partial final slices).
 
-2. **RIFF / WAVE PCM Format (Microsoft / IBM Multimedia Programming Interface Specification 1.0, 1991)**
-   - Public industry specification implemented from scratch in `wav.mbt` for 16-bit signed little-endian linear PCM (`wFormatTag = 1`), including arbitrary non-audio chunk skipping (`LIST`, `INFO`, `JUNK`, `bext`, `fact`, `cue `, etc.) with RIFF even-byte word alignment.
+2. **RIFF / WAVE PCM & `WAVE_FORMAT_EXTENSIBLE` Format (Microsoft / IBM Multimedia Programming Interface Specification 1.0, 1991 & Multiple Channel Audio Data and WAVE Files)**
+   - Public industry specification implemented from scratch in `wav.mbt` for 16-bit signed little-endian linear PCM (`wFormatTag = 1`) and multi-channel `WAVE_FORMAT_EXTENSIBLE` (`wFormatTag = 0xFFFE`, `KSDATAFORMAT_SUBTYPE_PCM`), including arbitrary non-audio chunk skipping (`LIST`, `INFO`, `JUNK`, `bext`, `fact`, `cue `, etc.) with RIFF even-byte word alignment and fail-closed `byte_rate`/duplicate-chunk validation.
 
 3. **SHA-256 Digest (NIST FIPS PUB 180-4, Secure Hash Standard)**
    - Public-domain U.S. Federal specification implemented from scratch in pure MoonBit in `audit.mbt` for deterministic bitstream digesting across JavaScript, Wasm-GC, and Native targets.

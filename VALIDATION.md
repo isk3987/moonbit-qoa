@@ -1,6 +1,6 @@
 # Validation & Verification Report (`VALIDATION.md`)
 
-This document records the reproducible bit-exact verification matrix, 3-backend parity measurements, release performance benchmarks, CLI contract results, package archive mutant gate results, and compatibility boundaries for **`isk3987/qoa` (`moonbit-qoa`) `v0.1.0`**.
+This document records the reproducible bit-exact verification matrix, 3-backend parity measurements, release performance benchmarks, CLI contract results, package archive mutant gate results, and compatibility boundaries for **`isk3987/qoa` (`moonbit-qoa`) `v0.2.0`**.
 
 ---
 
@@ -56,6 +56,9 @@ Verified directly against `gcc -O2`-compiled upstream `phoboslab/qoa` (`qoa.h`, 
 | --- | --- | :---: | :---: | :---: | :---: | :---: |
 | `examples/sine_440.wav` | `1ch / 44100 Hz / 2000` | `832 B` | `64.25 dB` | `f5b1dfbcd6785493` | **0 bytes** | **0 samples** |
 | `examples/stereo_chord.wav` | `2ch / 44100 Hz / 2000` | `1,648 B` | `62.58 dB` | `aba99074848be76b` | **0 bytes** | **0 samples** |
+| `surround_51_ext.wav` (`0xFFFE`) | `6ch / 48000 Hz / 520` | `1,360 B` | — | Verified live | **0 bytes** | **0 samples** |
+| `surround_71_ext.wav` (`0xFFFE`) | `8ch / 96000 Hz / 317` | `1,168 B` | — | Verified live | **0 bytes** | **0 samples** |
+| `mf_stereo_stream.qoa` + `seek 5100+64` | `2ch / 44100 Hz / 6000` | Streaming | — | Payload + seek | **0 bytes** | **0 samples** |
 
 ---
 
@@ -78,44 +81,44 @@ All **8 synthetic benchmark signals** (`44,100 Hz`, `6,000` samples/channel = 2 
 
 ---
 
-## 4. Test Suite Coverage (42 Tests Across All 3 Backends)
+## 4. Test Suite Coverage (48 Tests Across All 3 Backends)
 
-All **42 tests** pass on `js`, `wasm-gc`, and `native` under `--deny-warn`:
+All **48 tests** pass on `js`, `wasm-gc`, and `native` under `--deny-warn`:
 
 | Test File | Tests | Scope |
 | --- | :---: | --- |
 | `qoa_codec_test.mbt` | 8 | Lookup table formulas, `qoa_div`, `qoa_clamp_s16`, LMS predict/update/pack/unpack, multi-frame sine round-trip, boundary lengths (`1, 19, 20, 21, 5119, 5120, 5121`), `1..8` channels, `1..16777215 Hz`, and 3 exact upstream `phoboslab/qoa` C golden vectors |
 | `invariants_wbtest.mbt` | 4 | White-box big-endian u64 helpers, `sign_extend_i16`, negative arithmetic right shifts, `weights_penalty` activation threshold, and encoder/decoder LMS frame-boundary lockstep |
-| `streaming_wav_test.mbt` | 3 | Arbitrary irregular chunk streaming encoder parity vs `encode_pcm`, `QoaStreamDecoder` random seek & `decode_range` parity, RIFF/WAVE lossless round-trip & odd-padded `JUNK`/`LIST` chunk skipping |
-| `audit_svg_test.mbt` | 4 | FIPS 180-4 SHA-256 NIST vectors, all 8 synthetic signal audit certificates, transparent SNR + XML-escaped SVG generation, `min_snr_db` certification gate rejection |
-| `boundaries_test.mbt` | 9 | Strict byte-offset QOA decoder & multi-frame corruption diagnostics (frame-2 mismatch, oversized samples > 5120, mid-slice truncation, trailing garbage, inflated frame size), 4ch/5ch/7ch multi-frame + single-sample tail frame seek parity, partial tail slice unused-bit zeroing (`1..=19`), adversarial extreme LMS/sf=15 s16-clamp stability, WAV chunk overrun/zero-data/unaligned/short-fmt/bad-ch-sr rejection, `seek_frame` rewind & audit length-mismatch rejection |
-| `conformance_test.mbt` | 10 | Channel independence invariant, manual `encode_frame` parity, buffered `push_samples` guard, out-of-order `decode_frame_by_index` & `decode_frame_at`, variable-frame streaming binary-search seek, mid-stream format change handling, non-final static frame rejection, extended 18-byte `fmt ` & `data`-before-`fmt ` WAV parsing, 4-frame (`15,500` samples) exact squared-error accounting, SVG parameter bounds |
-| `README.mbt.md` | 4 | Executable `mbt check` public API documentation tests |
+| `streaming_wav_test.mbt` | 6 | Arbitrary irregular chunk streaming encoder parity & `encoded_squared_error` vs `encode_pcm_with_error`, `QoaStreamDecoder` random seek & early-stop `decode_range` parity, RIFF/WAVE lossless round-trip & odd-padded `JUNK`/`LIST` chunk skipping, 1ch/2ch/6ch(5.1)/8ch(7.1) `WAVE_FORMAT_EXTENSIBLE` round-trip, and `PcmAudio` PCM16 LE bytes / planar / normalized `f64` interop |
+| `audit_svg_test.mbt` | 5 | FIPS 180-4 SHA-256 NIST vectors, all 8 synthetic signal audit certificates, transparent SNR + XML-escaped SVG generation, `min_snr_db` certification gate rejection, and fail-closed `NaN`/`Inf`/channel-mismatch/negative-SNR/silence guards |
+| `boundaries_test.mbt` | 10 | Strict byte-offset QOA decoder & multi-frame corruption diagnostics, 4ch/5ch/7ch multi-frame + single-sample tail frame seek parity, partial tail slice unused-bit zeroing (`1..=19`), adversarial extreme LMS/sf=15 s16-clamp stability, WAV & `WAVE_FORMAT_EXTENSIBLE` fail-closed diagnostics (`IEEE_FLOAT` GUID, invalid `wValidBitsPerSample`, corrupt `byte_rate`, duplicate chunks, chunk overrun/unaligned/short-fmt), `NaN`/`Inf` f64 & `Int32` seek overflow safety |
+| `conformance_test.mbt` | 10 | Channel independence invariant, manual `encode_frame` parity, buffered `push_samples` guard, out-of-order `decode_frame_by_index` & `decode_frame_at`, variable-frame streaming binary-search seek, mid-stream format change per-frame duration/bitrate & intra-segment `decode_range`, non-final static frame rejection, extended 18-byte `fmt ` & `data`-before-`fmt ` WAV parsing, 4-frame (`15,500` samples) exact squared-error accounting, SVG parameter bounds |
+| `README.mbt.md` | 5 | Executable `mbt check` public API & ecosystem interop documentation tests |
 
 ---
 
 ## 5. Release Performance Benchmarks
 
-Measured via [`tools/bench_perf.py`](tools/bench_perf.py) under `moonc v1.0.0-rc3+59b6157b9` running the full 20-case `cmd/audit_suite` release binary (end-to-end process wall time, median of 5 runs after warmup, including full PCM generation, QOA encoding, decoding, streaming seek verification, WAV round-trip, SHA-256 hashing, and JSON output):
+Measured via [`tools/bench_perf.py`](tools/bench_perf.py) under `moonc v1.0.0-rc3+59b6157b9` running the full 20-case `cmd/audit_suite` release binary (end-to-end process wall time, median of 5 runs after warmup, including full PCM generation, QOA encoding with pure 32-bit/exact-f64 inner loop, decoding, multi-point forward cross-frame + backward rewind seek verification with causal slice early-stopping, WAV round-trip, SHA-256 hashing, and JSON output):
 
 | Backend | Median Wall Time (20 Full Workloads) | Min Wall Time | Relative Speed vs JS |
 | --- | :---: | :---: | :---: |
-| **Native (`native --release`)** | **`29.85 ms`** | `28.01 ms` | **`7.85x`** |
-| **WebAssembly GC (`wasm-gc --release`)** | **`52.50 ms`** | `49.77 ms` | **`4.46x`** |
-| **JavaScript (`js --release`)** | **`234.23 ms`** | `212.88 ms` | `1.00x` |
+| **Native (`native --release`)** | **`35.15 ms`** | `29.88 ms` | **`6.13x`** |
+| **WebAssembly GC (`wasm-gc --release`)** | **`71.87 ms`** | `66.88 ms` | **`3.00x`** |
+| **JavaScript (`js --release`)** | **`215.37 ms`** | `185.12 ms` | `1.00x` |
 
 ---
 
 ## 6. Packaging, CLI Contracts & External Consumer Gates
 
-- **Mooncakes Package Archive (`tools/ci-package.py`)**: Verifies the real `moon package --list` ZIP archive (`isk3987-qoa-0.1.0.zip`), OSI Apache-2.0 `LICENSE` SHA-256, upstream MIT `NOTICE` presence, exact MoonBit source sync, and rejects **9 adversarial mutant ZIP archives** (`missing-readme`, `altered-license`, `missing-notice`, `credential`, `build-artifact`, `unsafe-path`, `missing-encoder`, `stale-decoder`, `extra-source`).
-- **Node.js CLI Contracts (`tools/ci-consumers.py`)**: **27 real subprocess checks** covering `--help`, `encode`, `decode`, `inspect`, `audit`, `bench`, `svg`, `--signal`, `--min-snr` exit `0`/`3`, `--out`, `--exclusive` atomic publish + overwrite refusal exit `2`, binary stdin `-`, Unicode + space paths across CWD, corrupted QOA/WAV inputs, and `"schema": "moonbit.qoa.v1"`.
-- **Standalone Public Consumer (`tools/ci-public-consumer.py`)**: Isolated `moon work` workspace importing `"isk3987/qoa@0.1.0"` via `examples/public_consumer/`, passing `--deny-warn` and producing **0-byte diff** (`qoa=4888B`, `sha256=d2c696cdaee36857`, `snr=63.30 dB`, `svg=18436B`) on JS, Wasm-GC, and Native.
+- **Mooncakes Package Archive (`tools/ci-package.py`)**: Verifies the real `moon package --list` ZIP archive (`isk3987-qoa-0.2.0.zip`), OSI Apache-2.0 `LICENSE` SHA-256, upstream MIT `NOTICE` presence, exact MoonBit source sync, and rejects **9 adversarial mutant ZIP archives** (`missing-readme`, `altered-license`, `missing-notice`, `credential`, `build-artifact`, `unsafe-path`, `missing-encoder`, `stale-decoder`, `extra-source`).
+- **Node.js CLI Contracts (`tools/ci-consumers.py`)**: **35 real subprocess checks** covering `--help`, `encode` (including `--streaming` & 6ch 5.1 `WAVE_FORMAT_EXTENSIBLE` WAV), `decode`, `seek` (`--start`/`--count` cross-frame & stdin `-` & bounds errors), `inspect`, `audit`, `bench`, `svg`, `--signal`, `--min-snr` exit `0`/`3`, `--out`, `--exclusive` atomic publish + overwrite refusal exit `2`, binary stdin `-`, Unicode + space paths across CWD, corrupted QOA/WAV inputs, and `"schema": "moonbit.qoa.v1"`.
+- **Standalone Public Consumer (`tools/ci-public-consumer.py`)**: Isolated `moon work` workspace importing `"isk3987/qoa@0.2.0"` via `examples/public_consumer/`, passing `--deny-warn` and exercising `encode_wav_extensible`, `PcmAudio` bytes/planar/f64 interop, streaming encode/seek, and SVG rendering with **0-byte diff** (`qoa=4888B`, `sha256=d2c696cdaee36857`, `snr=63.30 dB`, `svg=18436B`) on JS, Wasm-GC, and Native.
 
 ---
 
 ## 7. Explicit Non-Goals & Compatibility Boundaries
 
-- **WAV Format Scope**: Only 16-bit signed linear PCM WAV (`wFormatTag = 1`, `BitsPerSample = 16`, `1..=8` channels) is decoded/encoded; IEEE float, 24-bit/32-bit PCM, ADPCM, and `WAVE_FORMAT_EXTENSIBLE` are rejected cleanly with `InvalidWavFormat`.
+- **WAV Format Scope**: Supports 16-bit signed linear PCM WAV (`wFormatTag = 1`, `BitsPerSample = 16`, `1..=8` channels) and multi-channel `WAVE_FORMAT_EXTENSIBLE` (`wFormatTag = 0xFFFE`, `KSDATAFORMAT_SUBTYPE_PCM`, 16 valid bits per sample). IEEE float, 24-bit/32-bit PCM, ADPCM, and non-PCM extensible GUIDs are rejected fail-closed with `InvalidWavFormat`.
 - **Channel Limit**: Matches `phoboslab/qoa` (`QOA_MAX_CHANNELS = 8`, covering Mono through 7.1 surround).
 - **Out-of-Scope Domains**: Real-time OS audio hardware I/O drivers, lossless audio formats (FLAC/ALAC), and perceptual psychoacoustic codecs (Opus/MP3/AAC).

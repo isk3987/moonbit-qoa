@@ -117,3 +117,27 @@ test "readme svg waveform and residual chart export" {
   assert_true(svg.contains(cert.qoa_sha256_hex))
 }
 ```
+
+## 5. Multi-Channel `WAVE_FORMAT_EXTENSIBLE` & Ecosystem PCM Interop
+
+```mbt check
+///|
+test "readme multi-channel extensible wav and planar/f64/bytes pcm interop" {
+  let pcm6 = @qoa.generate_signal(
+    "surround_6ch",
+    samplerate=48000,
+    samples_per_channel=512,
+  ).unwrap()
+  // Standard 5.1 WAVE_FORMAT_EXTENSIBLE (0xFFFE) container round-trip
+  let wav_ext = @qoa.encode_wav_extensible(pcm6).unwrap()
+  assert_eq(@qoa.decode_wav(wav_ext).unwrap(), pcm6)
+
+  // Zero-dependency bridges for Web Audio API, raw PCM streams, and DSP pipelines
+  let raw = pcm6.to_pcm16_le_bytes()
+  assert_eq(@qoa.PcmAudio::from_pcm16_le_bytes(6, 48000, raw).unwrap(), pcm6)
+  let planar = pcm6.to_planar()
+  assert_eq(@qoa.PcmAudio::from_planar(48000, planar).unwrap(), pcm6)
+  let norm = pcm6.to_normalized_f64()
+  assert_eq(@qoa.PcmAudio::from_normalized_f64(6, 48000, norm).unwrap(), pcm6)
+}
+```
