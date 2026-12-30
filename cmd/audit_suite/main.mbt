@@ -18,7 +18,7 @@ fn deterministic_int_pcm(
   samplerate : Int32,
   samples_per_channel : Int32,
   seed : UInt32,
-) -> @qoa.PcmAudio {
+) -> Result[@qoa.PcmAudio, @qoa.QoaError] {
   let total = samples_per_channel * channels
   let samples = Array::make(total, 0)
   let mut state = seed
@@ -42,7 +42,86 @@ fn deterministic_int_pcm(
       samples[t * channels + c] = v
     }
   }
-  @qoa.PcmAudio::new(channels, samplerate, samples).unwrap()
+  @qoa.PcmAudio::new(channels, samplerate, samples)
+}
+
+///|
+fn run_signal_case(name : String) -> Result[Json, @qoa.QoaError] {
+  let pcm = match
+    @qoa.generate_signal(name, samplerate=44100, samples_per_channel=6000) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let (qoa_bytes, _, cert) = match @qoa.audit_roundtrip(pcm) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let orig_pcm_sha = @qoa.sha256_pcm_hex(pcm)
+  Ok({
+    "suite": ToJson::to_json("signal"),
+    "case_id": ToJson::to_json(name),
+    "channels": ToJson::to_json(pcm.channels),
+    "samplerate": ToJson::to_json(pcm.samplerate),
+    "samples_per_channel": ToJson::to_json(pcm.samples_per_channel()),
+    "orig_pcm_sha256": ToJson::to_json(orig_pcm_sha),
+    "qoa_bytes": ToJson::to_json(qoa_bytes.length()),
+    "qoa_sha256": ToJson::to_json(cert.qoa_sha256_hex),
+    "decoded_pcm_sha256": ToJson::to_json(cert.decoded_pcm_sha256_hex),
+    "compression_ratio": ToJson::to_json(cert.compression_ratio),
+    "bitrate_bps": ToJson::to_json(cert.bitrate_bps),
+    "bits_per_sample": ToJson::to_json(cert.bits_per_sample),
+    "overall_snr_db": ToJson::to_json(cert.overall_snr_db),
+    "overall_psnr_db": ToJson::to_json(cert.overall_psnr_db),
+    "overall_rmse": ToJson::to_json(cert.overall_rmse),
+    "overall_max_abs_error": ToJson::to_json(cert.overall_max_abs_error),
+    "stream_seek_exact": ToJson::to_json(cert.stream_seek_exact),
+    "wav_roundtrip_exact": ToJson::to_json(cert.wav_roundtrip_exact),
+    "certified": ToJson::to_json(cert.certified),
+  })
+}
+
+///|
+fn run_boundary_case(
+  cid : String,
+  ch : Int32,
+  sr : Int32,
+  spc : Int32,
+  seed : UInt32,
+) -> Result[Json, @qoa.QoaError] {
+  let pcm = match deterministic_int_pcm(ch, sr, spc, seed) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let (qoa_bytes, enc_err) = match @qoa.encode_pcm_with_error(pcm) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let (_, cert) = match @qoa.audit_qoa_against_pcm(pcm, qoa_bytes) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let hex_opt : String = if qoa_bytes.length() <= 256 {
+    bytes_hex(qoa_bytes)
+  } else {
+    ""
+  }
+  Ok({
+    "suite": ToJson::to_json("boundary"),
+    "case_id": ToJson::to_json(cid),
+    "channels": ToJson::to_json(ch),
+    "samplerate": ToJson::to_json(sr),
+    "samples_per_channel": ToJson::to_json(spc),
+    "seed": ToJson::to_json(seed),
+    "orig_pcm_sha256": ToJson::to_json(@qoa.sha256_pcm_hex(pcm)),
+    "qoa_bytes": ToJson::to_json(qoa_bytes.length()),
+    "qoa_sha256": ToJson::to_json(cert.qoa_sha256_hex),
+    "decoded_pcm_sha256": ToJson::to_json(cert.decoded_pcm_sha256_hex),
+    "enc_total_sq_error": ToJson::to_json(enc_err.to_string()),
+    "qoa_hex": ToJson::to_json(hex_opt),
+    "stream_seek_exact": ToJson::to_json(cert.stream_seek_exact),
+    "wav_roundtrip_exact": ToJson::to_json(cert.wav_roundtrip_exact),
+    "certified": ToJson::to_json(cert.certified),
+  })
 }
 
 ///|
@@ -51,35 +130,18 @@ fn deterministic_int_pcm(
 fn main {
   // Part 1: All 8 synthetic audio signals (6000 samples/ch -> 2 frames)
   for name in @qoa.available_signals() {
-    let pcm = @qoa.generate_signal(
-      name,
-      samplerate=44100,
-      samples_per_channel=6000,
-    ).unwrap()
-    let (qoa_bytes, _, cert) = @qoa.audit_roundtrip(pcm).unwrap()
-    let orig_pcm_sha = @qoa.sha256_pcm_hex(pcm)
-    let rec : Json = {
-      "suite": ToJson::to_json("signal"),
-      "case_id": ToJson::to_json(name),
-      "channels": ToJson::to_json(pcm.channels),
-      "samplerate": ToJson::to_json(pcm.samplerate),
-      "samples_per_channel": ToJson::to_json(pcm.samples_per_channel()),
-      "orig_pcm_sha256": ToJson::to_json(orig_pcm_sha),
-      "qoa_bytes": ToJson::to_json(qoa_bytes.length()),
-      "qoa_sha256": ToJson::to_json(cert.qoa_sha256_hex),
-      "decoded_pcm_sha256": ToJson::to_json(cert.decoded_pcm_sha256_hex),
-      "compression_ratio": ToJson::to_json(cert.compression_ratio),
-      "bitrate_bps": ToJson::to_json(cert.bitrate_bps),
-      "bits_per_sample": ToJson::to_json(cert.bits_per_sample),
-      "overall_snr_db": ToJson::to_json(cert.overall_snr_db),
-      "overall_psnr_db": ToJson::to_json(cert.overall_psnr_db),
-      "overall_rmse": ToJson::to_json(cert.overall_rmse),
-      "overall_max_abs_error": ToJson::to_json(cert.overall_max_abs_error),
-      "stream_seek_exact": ToJson::to_json(cert.stream_seek_exact),
-      "wav_roundtrip_exact": ToJson::to_json(cert.wav_roundtrip_exact),
-      "certified": ToJson::to_json(cert.certified),
+    match run_signal_case(name) {
+      Ok(rec) => println(rec.stringify())
+      Err(e) => {
+        let err_out : Json = {
+          "suite": ToJson::to_json("signal"),
+          "case_id": ToJson::to_json(name),
+          "ok": ToJson::to_json(false),
+          "error": ToJson::to_json(e),
+        }
+        println(err_out.stringify())
+      }
     }
-    println(rec.stringify())
   }
 
   // Part 2: Pure-integer deterministic boundary & multi-channel matrix for exact C/Python/MoonBit byte parity
@@ -100,31 +162,17 @@ fn main {
 
   for spec in boundary_cases {
     let (cid, ch, sr, spc, seed) = spec
-    let pcm = deterministic_int_pcm(ch, sr, spc, seed)
-    let (qoa_bytes, enc_err) = @qoa.encode_pcm_with_error(pcm).unwrap()
-    let (_, cert) = @qoa.audit_qoa_against_pcm(pcm, qoa_bytes).unwrap()
-    let hex_opt : String = if qoa_bytes.length() <= 256 {
-      bytes_hex(qoa_bytes)
-    } else {
-      ""
+    match run_boundary_case(cid, ch, sr, spc, seed) {
+      Ok(rec) => println(rec.stringify())
+      Err(e) => {
+        let err_out : Json = {
+          "suite": ToJson::to_json("boundary"),
+          "case_id": ToJson::to_json(cid),
+          "ok": ToJson::to_json(false),
+          "error": ToJson::to_json(e),
+        }
+        println(err_out.stringify())
+      }
     }
-    let rec : Json = {
-      "suite": ToJson::to_json("boundary"),
-      "case_id": ToJson::to_json(cid),
-      "channels": ToJson::to_json(ch),
-      "samplerate": ToJson::to_json(sr),
-      "samples_per_channel": ToJson::to_json(spc),
-      "seed": ToJson::to_json(seed),
-      "orig_pcm_sha256": ToJson::to_json(@qoa.sha256_pcm_hex(pcm)),
-      "qoa_bytes": ToJson::to_json(qoa_bytes.length()),
-      "qoa_sha256": ToJson::to_json(cert.qoa_sha256_hex),
-      "decoded_pcm_sha256": ToJson::to_json(cert.decoded_pcm_sha256_hex),
-      "enc_total_sq_error": ToJson::to_json(enc_err.to_string()),
-      "qoa_hex": ToJson::to_json(hex_opt),
-      "stream_seek_exact": ToJson::to_json(cert.stream_seek_exact),
-      "wav_roundtrip_exact": ToJson::to_json(cert.wav_roundtrip_exact),
-      "certified": ToJson::to_json(cert.certified),
-    }
-    println(rec.stringify())
   }
 }

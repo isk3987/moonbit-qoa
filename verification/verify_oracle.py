@@ -271,6 +271,14 @@ def pcm_sha256_py(samples: List[int]) -> str:
 # ---------------------------------------------------------------------------
 
 C99_HARNESS_SRC = r"""
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Original clean-room C99 QOA specification test harness authored for moonbit-qoa
+ * (implementing the MIT-licensed QOA format specification; zero code copied from
+ * upstream phoboslab/qoa qoa.h). Compiled only inside an ephemeral temp directory
+ * during offline verification and excluded from the published Mooncakes package
+ * via `.moonignore`.
+ */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,0 +1,9 @@
+# Exclude offline verification oracle scripts and local build/cache artifacts
+# from the published mooncakes.io package archive (matching SOURCES.md & PROPOSAL.md).
+verification/
+_build/
+target/
+.mooncakes/
+*.zip
+__pycache__/
+ci-evidence/

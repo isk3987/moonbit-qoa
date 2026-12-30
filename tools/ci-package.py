@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real Mooncakes archive and assert 9 adversarial mutant archives are rejected."""
+"""Exercise the real Mooncakes archive and assert 10 adversarial mutant archives are rejected."""
 
 from __future__ import annotations
 
@@ -60,6 +60,7 @@ def main() -> int:
         "missing-encoder": ("missing required file encoder.mbt", lambda n, d: None if n == "encoder.mbt" else d, None),
         "stale-decoder": ("stale or altered required file decoder.mbt", lambda n, d: b"stale" if n == "decoder.mbt" else d, None),
         "extra-source": ("unexpected MoonBit source legacy.mbt", lambda n, d: d, ("legacy.mbt", b"old")),
+        "leaked-verification": ("build/cache entry", lambda n, d: d, ("verification/verify_oracle.py", b"# leaked offline oracle")),
     }
 
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="package-gate-", dir=BUILD))
