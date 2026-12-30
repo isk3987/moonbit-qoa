@@ -1,6 +1,6 @@
 # References, Upstream Port Attribution & Provenance (`SOURCES.md`)
 
-`isk3987/qoa` (`moonbit-qoa`) is a bit-exact, pure MoonBit (`moonc >= 1.0.0-rc1`) port of the **QOA ("Quite OK Audio")** lossy audio format originally designed and implemented in C by Dominic Szablewski (`phoboslab/qoa`), licensed under the **Apache License, Version 2.0** (`LICENSE`), accompanied by [`NOTICE`](NOTICE), with **zero third-party runtime dependencies** (`moonbitlang/core` only) and zero C FFI.
+`isk3987/qoa` (`moonbit-qoa`) is a bit-exact, pure MoonBit (`moonc >= 1.0.0-rc3`) port of the **QOA ("Quite OK Audio")** lossy audio format originally designed and implemented in C by Dominic Szablewski (`phoboslab/qoa`), licensed under the **Apache License, Version 2.0** (`LICENSE`), accompanied by [`NOTICE`](NOTICE), with **zero third-party runtime dependencies** (`moonbitlang/core` only) and zero C FFI.
 
 ## License Integrity
 
@@ -11,7 +11,7 @@
 
 1. **QOA — The "Quite OK Audio" Format (`phoboslab/qoa`)**
    - Author: Dominic Szablewski (`https://phoboslab.org`)
-   - Upstream Repository: `https://github.com/phoboslab/qoa` (`qoa.h`, commit `4f52be92c0ee4ae4fa7c179f64fe5fd1616b2df8` / 2023 specification)
+   - Upstream Repository: `https://github.com/phoboslab/qoa` (`qoa.h`, verified commit `bc0589710ff6aa2f50e08fb4d0a815d567bc0f3e`, 2026-09-27, `qoa.h` SHA-256 `7b2396063eb960b10001db7db28ba25e284d4e772191968012e612dc8834952c`, reference encoder/decoder cap `#define QOA_MAX_CHANNELS 8`)
    - Upstream License: **MIT License** (`Copyright (c) 2023 Dominic Szablewski`, preserved verbatim in [`NOTICE`](NOTICE))
    - Ported Bit-Exact Components:
      - File header (`"qoaf"` magic `0x716F6166`, big-endian 32-bit sample count) & frame header (channels, 24-bit sample rate, 16-bit frame samples, 16-bit frame byte size).
@@ -23,7 +23,7 @@
    - Public industry specification implemented from scratch in `wav.mbt` for 16-bit signed little-endian linear PCM (`wFormatTag = 1`) and multi-channel `WAVE_FORMAT_EXTENSIBLE` (`wFormatTag = 0xFFFE`, `KSDATAFORMAT_SUBTYPE_PCM`), including arbitrary non-audio chunk skipping (`LIST`, `INFO`, `JUNK`, `bext`, `fact`, `cue `, etc.) with RIFF even-byte word alignment and fail-closed `byte_rate`/duplicate-chunk validation.
 
 3. **SHA-256 Digest (NIST FIPS PUB 180-4, Secure Hash Standard)**
-   - Public-domain U.S. Federal specification implemented from scratch in pure MoonBit in `audit.mbt` for deterministic bitstream digesting across JavaScript, Wasm-GC, and Native targets.
+   - Public-domain U.S. Federal Government work under **17 U.S.C. § 105** (Tier 2 Public Domain), implemented from scratch in pure MoonBit in `audit.mbt` for deterministic bitstream digesting across JavaScript, Wasm-GC, and Native targets.
 
 ## Synthetic Audio Signals & Fixture Provenance
 
@@ -35,11 +35,13 @@ All synthetic audio benchmarks in `signals.mbt` and binary fixtures under `examp
 | `sine_sweep` | `signals.mbt` | Original Synthetic | Apache-2.0 | 100 Hz → 8,000 Hz mono linear frequency chirp |
 | `stereo_chord` | `signals.mbt` / `examples/stereo_chord.wav` | Original Synthetic | Apache-2.0 | 2-channel stereo A-major triad with envelope |
 | `impulse_step` | `signals.mbt` | Original Synthetic | Apache-2.0 | Sharp impulses + square step transitions (LMS penalty stress) |
-| `white_noise` | `signals.mbt` | Original Synthetic | Apache-2.0 | Deterministic SplitMix32/LCG broadband noise |
+| `white_noise` | `signals.mbt` | Original Synthetic | Apache-2.0 | Deterministic integer `xorshift32` broadband noise |
 | `silence_clipping` | `signals.mbt` | Original Synthetic | Apache-2.0 | Silence (`0`), ±1 dither, and full-scale `-32768`/`+32767` clipping |
 | `surround_6ch` | `signals.mbt` | Original Synthetic | Apache-2.0 | 6-channel (5.1) interleaved multi-frequency signal |
 | `octa_8ch` | `signals.mbt` | Original Synthetic | Apache-2.0 | 8-channel (7.1 max QOA channels) interleaved signal |
 
-## Offline Independent Reference Verification
+## Offline Independent Reference Verification (Excluded from Published Package)
 
-- [`verification/verify_oracle.py`](verification/verify_oracle.py) implements an independent Python 3 QOA encoder/decoder oracle (standard library only, zero pip dependencies) and, when a C compiler (`gcc`) is available on the host, additionally compiles an isolated temporary C99 QOA reference harness to confirm **0-byte difference** across C99, Python, and MoonBit (`js`, `wasm-gc`, and `native`) release outputs. No external C source code is bundled or linked into the MoonBit runtime.
+- [`verification/verify_oracle.py`](verification/verify_oracle.py) is **excluded from the published `mooncakes.io` archive via [`.moonignore`](.moonignore)** (mechanically enforced by `tools/verify-package.py` and `tools/ci-package.py`).
+- It implements an independent clean-room Python 3 QOA encoder/decoder oracle (standard library only, zero pip dependencies) and, when `gcc` is available on the host, additionally compiles an original clean-room Apache-2.0 C99 QOA specification test harness (`C99_HARNESS_SRC`, zero lines copied from upstream `qoa.h`) inside an ephemeral temporary directory to confirm **0-byte difference** across C99, Python 3, and MoonBit (`js`, `wasm-gc`, and `native`) release outputs.
+- Upstream `phoboslab/qoa` (`qoa.h`, commit `bc0589710ff6aa2f50e08fb4d0a815d567bc0f3e`) was additionally compiled with `gcc -O2` in an isolated temporary directory outside the repository to verify **0-byte difference** on all golden vectors (`EXTREME40`, `STEREO23`, `SINGLE1`). No upstream or third-party C source code is copied, linked, or distributed with this MoonBit package.

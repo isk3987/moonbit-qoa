@@ -1,11 +1,23 @@
 # MoonBit QOA (`isk3987/qoa`)
 
-**Bit-exact pure MoonBit 1.0 port of [QOA — Quite OK Audio](https://github.com/phoboslab/qoa) (`phoboslab/qoa`)** with streaming chunked encoding, O(1) random-access seeking, zero-dependency RIFF/WAVE 16-bit PCM I/O, SHA-256 audio quality audit certificates, and standalone SVG waveform/residual visualization.
+**Bit-exact pure MoonBit 1.0 port of [QOA — Quite OK Audio](https://github.com/phoboslab/qoa) (`phoboslab/qoa`)** with streaming chunked encoding, O(1) causal early-stop random-access seeking, zero-dependency RIFF/WAVE 16-bit PCM (`WAVE_FORMAT_PCM` + `WAVE_FORMAT_EXTENSIBLE`) I/O, ecosystem PCM interop, SHA-256 audio quality audit certificates, and standalone SVG waveform/residual visualization.
 
-- **100% Bit-Exact Conformance**: Matches upstream `phoboslab/qoa` (`qoa.h`) **byte-for-byte (0-byte difference)** across every lookup table, 4-tap Sign-Sign LMS prediction/update, 32-bit `qoa_div` rounding-away-from-zero semantics, LMS weight-growth penalty, previous-slice scalefactor search order, and big-endian 64-bit slice bit-packing.
-- **Pure MoonBit 1.0 (`moonc >= 1.0.0-rc1`)**: Zero third-party runtime dependencies (`moonbitlang/core` only), zero C FFI, zero warnings (`--deny-warn`) across **JavaScript (`js`)**, **WebAssembly GC (`wasm-gc`)**, and **Native (`native`)**.
+- **Published Package**: Live on [mooncakes.io (`isk3987/qoa@0.2.1`)](https://mooncakes.io/docs/isk3987/qoa) — install via `moon add isk3987/qoa@0.2.1`
+- **100% Bit-Exact Conformance**: Matches upstream `phoboslab/qoa` (`qoa.h`, commit `bc0589710ff6aa2f50e08fb4d0a815d567bc0f3e`) **byte-for-byte (0-byte difference)** across every lookup table, 4-tap Sign-Sign LMS prediction/update, 32-bit `qoa_div` rounding-away-from-zero semantics, LMS weight-growth penalty, previous-slice scalefactor search order, and big-endian 64-bit slice bit-packing.
+- **Pure MoonBit 1.0 (`moonc >= 1.0.0-rc3`)**: Zero third-party runtime dependencies (`moonbitlang/core` only), zero C FFI, zero `unwrap()`/`panic()`/`abort()` across all non-test `.mbt` modules, zero warnings (`--deny-warn`) across **JavaScript (`js`)**, **WebAssembly GC (`wasm-gc`)**, and **Native (`native`)** in both debug and `--release` modes.
 - **Full Delivery Loop**: Modular root package + frozen `pkg.generated.mbti` + streaming encoder/decoder + RIFF/WAVE codec + SHA-256 audit certificates + SVG waveform renderer + 3 runnable `cmd/` demos + CommonJS foreign library (`js/`) + zero-dependency Node.js CLI (`tools/qoa.cjs`) + standalone external consumer (`examples/public_consumer/`) + independent Python 3 & C99 `gcc` oracle verification.
-- **License & Attribution**: Licensed under the verbatim OSI **Apache License, Version 2.0** ([`LICENSE`](LICENSE)), with full upstream `phoboslab/qoa` MIT copyright and permission notice preserved in [`NOTICE`](NOTICE) and [`SOURCES.md`](SOURCES.md).
+- **License & Attribution**: Licensed under the verbatim OSI **Apache License, Version 2.0** ([`LICENSE`](LICENSE)), with full upstream `phoboslab/qoa` MIT copyright and permission notice preserved in [`NOTICE`](NOTICE) and file-by-file provenance in [`SOURCES.md`](SOURCES.md) (offline `verification/` excluded from published archive via [`.moonignore`](.moonignore)).
+
+## Feature Matrix
+
+| Capability | Module / Tool | Key API / Command | Verification |
+| --- | --- | --- | --- |
+| **Bit-Exact QOA Codec (`1..8` ch, `1..16.7M Hz`)** | `encoder.mbt`, `decoder.mbt`, `lms.mbt`, `qoa_tables.mbt` | `encode_pcm`, `encode_pcm_with_error`, `decode_qoa`, `inspect_qoa` | 0-byte diff vs `phoboslab/qoa` (`qoa.h`) + Python 3 + C99 `gcc` |
+| **Streaming Encode & Causal Early-Stop O(1) Seek** | `streaming.mbt` | `QoaStreamEncoder`, `QoaStreamDecoder::seek_sample`, `decode_range` | Bit-exact vs single-shot `encode_pcm` & full `decode_qoa` |
+| **RIFF/WAVE 16-bit PCM & `WAVE_FORMAT_EXTENSIBLE`** | `wav.mbt` | `encode_wav`, `encode_wav_extensible`, `decode_wav` | 1ch–8ch (5.1/7.1) + `JUNK`/`LIST`/`INFO` skipping + fail-closed checks |
+| **Web Audio / DSP Ecosystem PCM Interop** | `types.mbt` | `from_pcm16_le_bytes`, `to_planar`, `from_normalized_f64` | Lossless round-trip + fail-closed `NaN`/`Inf` rejection |
+| **FIPS 180-4 SHA-256 Quality Audit & SVG Charts** | `audit.mbt`, `svg.mbt`, `signals.mbt` | `audit_roundtrip`, `audit_qoa_against_pcm`, `render_waveform_svg` | NIST SHA-256 vectors + multi-probe seek + XML-escaped SVG |
+| **Zero-Dep Node.js CLI & External Consumer** | `js/api.mbt`, `tools/qoa.cjs`, `examples/public_consumer/` | `encode [--streaming]`, `decode`, `seek`, `inspect`, `audit`, `bench`, `svg` | 35 CLI subprocess checks + 3-backend isolated `moon work` consumer |
 
 ---
 
@@ -32,10 +44,10 @@
 
 ## Installation & Quick Start
 
-Requires MoonBit `moonc >= 1.0.0-rc1`. Published live on [mooncakes.io (`isk3987/qoa@0.2.0`)](https://mooncakes.io/docs/isk3987/qoa).
+Requires MoonBit `moonc >= 1.0.0-rc3`. Published live on [mooncakes.io (`isk3987/qoa@0.2.1`)](https://mooncakes.io/docs/isk3987/qoa).
 
 ```bash
-moon add isk3987/qoa@0.2.0
+moon add isk3987/qoa@0.2.1
 ```
 
 ### MoonBit Library Usage
@@ -90,7 +102,7 @@ All JSON outputs follow the versioned schema `"schema": "moonbit.qoa.v1"`, suppo
 ## Reproducible Verification
 
 ```bash
-# 1. Compiler minimum version gate (>= 1.0.0-rc1)
+# 1. Compiler minimum version gate (>= 1.0.0-rc3)
 python3 tools/check-moonc-version.py
 
 # 2. Formatting, public API interface snapshot (.mbti), and multi-target check
@@ -98,17 +110,20 @@ moon fmt --check
 moon info --target wasm-gc
 moon check --target all --deny-warn
 
-# 3. Full test suite (48 tests incl. 5 README.mbt.md doc tests) on all 3 backends
+# 3. Full test suite (48 tests incl. 5 README.mbt.md doc tests) on all 3 backends (debug + --release)
 moon test --target js --deny-warn
 moon test --target wasm-gc --deny-warn
 moon test --target native --deny-warn
+moon test --target js --release --deny-warn
+moon test --target wasm-gc --release --deny-warn
+moon test --target native --release --deny-warn
 
 # 4. Release builds on all 3 backends
 moon build --target js --release --deny-warn
 moon build --target wasm-gc --release --deny-warn
 moon build --target native --release --deny-warn
 
-# 5. Mooncakes package archive + 9 adversarial mutant rejections
+# 5. Mooncakes package archive (.moonignore verified) + 10 adversarial mutant rejections
 moon package --list
 python3 tools/ci-package.py
 
@@ -136,7 +151,8 @@ python3 tools/bench_perf.py
 
 ```text
 moonbit-qoa/
-├── .github/workflows/ci.yml      # Full 11-step CI verification pipeline
+├── .github/workflows/ci.yml      # Full 12-step CI pipeline (rc3, 3-backend debug & --release)
+├── .moonignore                   # Excludes offline verification/ and build artifacts from published ZIP
 ├── LICENSE                       # Verbatim OSI Apache-2.0 (11,358 B, SHA-256 verified)
 ├── NOTICE                        # Apache-2.0 notice + verbatim upstream phoboslab/qoa MIT license
 ├── SOURCES.md                    # Specification, upstream port, and fixture provenance

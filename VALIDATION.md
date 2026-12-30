@@ -1,13 +1,13 @@
 # Validation & Verification Report (`VALIDATION.md`)
 
-This document records the reproducible bit-exact verification matrix, 3-backend parity measurements, release performance benchmarks, CLI contract results, package archive mutant gate results, and compatibility boundaries for **`isk3987/qoa` (`moonbit-qoa`) `v0.2.0`**.
+This document records the reproducible bit-exact verification matrix, 3-backend parity measurements, release performance benchmarks, CLI contract results, package archive mutant gate results, and compatibility boundaries for **`isk3987/qoa` (`moonbit-qoa`) `v0.2.1`**.
 
 ---
 
 ## 1. Verified Toolchain & Environment
 
-- **MoonBit Compiler**: `moonc >= 1.0.0-rc1` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified locally on `moonc v1.0.0-rc3+59b6157b9` / `moon 0.1.20261218` and configured for GitHub Actions `ubuntu-24.04` CI).
-- **Compilation Backends**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) — all checked, tested, and release-built with `--deny-warn` and zero warnings.
+- **MoonBit Compiler**: `moonc >= 1.0.0-rc3` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified locally on `moonc v1.0.0-rc3+59b6157b9` / `moon 0.1.20261218` and configured for GitHub Actions `ubuntu-24.04` CI).
+- **Compilation Backends**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) — all checked, tested (debug AND `--release`), and release-built with `--deny-warn` and zero warnings.
 - **Runtime Dependencies**: Zero third-party dependencies (`moonbitlang/core` only), zero C FFI.
 - **License & Attribution Integrity**:
   - Root [`LICENSE`](LICENSE) matches official OSI Apache License 2.0 verbatim (`11,358` bytes, SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`).
@@ -25,7 +25,7 @@ python3 verification/verify_oracle.py
 
 ### 2.1 Upstream `phoboslab/qoa` (`qoa.h`) Direct Golden Vectors (`qoa_codec_test.mbt`)
 
-Verified directly against `gcc -O2`-compiled upstream `phoboslab/qoa` (`qoa.h`, commit `4f52be92c0ee4ae4fa7c179f64fe5fd1616b2df8`), including exact 32-bit `qoa_div` wraparound behavior on full-scale `±32768` transitions:
+Verified directly against `gcc -O2`-compiled upstream `phoboslab/qoa` (`qoa.h`, commit `bc0589710ff6aa2f50e08fb4d0a815d567bc0f3e`, SHA-256 `7b2396063eb960b10001db7db28ba25e284d4e772191968012e612dc8834952c`), including exact 32-bit `qoa_div` wraparound behavior on full-scale `±32768` transitions:
 
 | Vector | Format | QOA Size | Exact Total Squared Error | Bitstream Diff vs `qoa.h` | Decoded PCM Diff vs `qoa.h` | Status |
 | --- | --- | :---: | :---: | :---: | :---: | :---: |
@@ -83,7 +83,7 @@ All **8 synthetic benchmark signals** (`44,100 Hz`, `6,000` samples/channel = 2 
 
 ## 4. Test Suite Coverage (48 Tests Across All 3 Backends)
 
-All **48 tests** pass on `js`, `wasm-gc`, and `native` under `--deny-warn`:
+All **48 tests** pass on `js`, `wasm-gc`, and `native` in both debug and `--release` modes under `--deny-warn`:
 
 | Test File | Tests | Scope |
 | --- | :---: | --- |
@@ -111,9 +111,9 @@ Measured via [`tools/bench_perf.py`](tools/bench_perf.py) under `moonc v1.0.0-rc
 
 ## 6. Packaging, CLI Contracts & External Consumer Gates
 
-- **Mooncakes Package Archive (`tools/ci-package.py`)**: Verifies the real `moon package --list` ZIP archive (`isk3987-qoa-0.2.0.zip`), OSI Apache-2.0 `LICENSE` SHA-256, upstream MIT `NOTICE` presence, exact MoonBit source sync, and rejects **9 adversarial mutant ZIP archives** (`missing-readme`, `altered-license`, `missing-notice`, `credential`, `build-artifact`, `unsafe-path`, `missing-encoder`, `stale-decoder`, `extra-source`).
+- **Mooncakes Package Archive (`tools/ci-package.py`)**: Verifies the real `moon package --list` ZIP archive (`isk3987-qoa-0.2.1.zip`), `.moonignore` exclusion of offline `verification/`, OSI Apache-2.0 `LICENSE` SHA-256, upstream MIT `NOTICE` presence, exact MoonBit source sync, and rejects **10 adversarial mutant ZIP archives** (`missing-readme`, `altered-license`, `missing-notice`, `credential`, `build-artifact`, `unsafe-path`, `missing-encoder`, `stale-decoder`, `extra-source`, `leaked-verification`).
 - **Node.js CLI Contracts (`tools/ci-consumers.py`)**: **35 real subprocess checks** covering `--help`, `encode` (including `--streaming` & 6ch 5.1 `WAVE_FORMAT_EXTENSIBLE` WAV), `decode`, `seek` (`--start`/`--count` cross-frame & stdin `-` & bounds errors), `inspect`, `audit`, `bench`, `svg`, `--signal`, `--min-snr` exit `0`/`3`, `--out`, `--exclusive` atomic publish + overwrite refusal exit `2`, binary stdin `-`, Unicode + space paths across CWD, corrupted QOA/WAV inputs, and `"schema": "moonbit.qoa.v1"`.
-- **Standalone Public Consumer (`tools/ci-public-consumer.py`)**: Isolated `moon work` workspace importing `"isk3987/qoa@0.2.0"` via `examples/public_consumer/`, passing `--deny-warn` and exercising `encode_wav_extensible`, `PcmAudio` bytes/planar/f64 interop, streaming encode/seek, and SVG rendering with **0-byte diff** (`qoa=4888B`, `sha256=d2c696cdaee36857`, `snr=63.30 dB`, `svg=18436B`) on JS, Wasm-GC, and Native.
+- **Standalone Public Consumer (`tools/ci-public-consumer.py`)**: Isolated `moon work` workspace importing `"isk3987/qoa@0.2.1"` via `examples/public_consumer/` (declaring `license = "Apache-2.0"`), passing `--deny-warn` with zero `unwrap()` and exercising `encode_wav_extensible`, `PcmAudio` bytes/planar/f64 interop, streaming encode/seek, and SVG rendering with **0-byte diff** (`qoa=4888B`, `sha256=d2c696cdaee36857`, `snr=63.30 dB`, `svg=18436B`) on JS, Wasm-GC, and Native.
 
 ---
 
